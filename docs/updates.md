@@ -1,9 +1,9 @@
 # App updates
 
 Official portable downloads and macOS app bundles can update themselves.
-In Settings, **App updates** controls automatic checks and downloads and
-provides **Check for updates**, **Download update**, and **Restart to update**.
-A ready update also shows a persistent restart button below the workspace.
+Under **Settings → Preferences**, use **Automatic updates** to control
+automatic checks and downloads. The version row offers **Check for updates**,
+**Download update**, or **Install and restart** as appropriate.
 
 Automatic checks contact GitHub at most once a day, including across app
 restarts. They use no Microsoft credentials or account data. Switching the
@@ -19,7 +19,7 @@ acknowledge a successful start. macOS replaces the whole bundle and also
 checks its identity and any existing Developer ID signing team.
 
 Wren never restarts automatically. Send or clear drafts and finish pending
-sends before selecting **Restart to update**. This matters because drafts
+sends before selecting **Install and restart**. This matters because drafts
 and failed sends currently live in memory.
 
 Package-manager installations must update through their package manager.
@@ -37,9 +37,8 @@ Notices are also embedded in the executables. Run `wren --licenses` or
 `wren-relay --licenses` to read the current build's texts, including after a
 Linux or Windows self-update that replaces only the executable.
 
-There is no public release feed until a maintainer publishes the first
-GitHub release. A private repository or an empty release feed cannot serve
-updates to normal users; Wren reports the failed check in Settings.
+The [latest stable release](https://github.com/MaxTheTurtle0/wren/releases/latest)
+provides the same downloads used by the updater.
 
 ## Making a release
 
@@ -49,7 +48,9 @@ updates to normal users; Wren reports the failed check in Settings.
    Ed25519 private key matching `packaging/update-public-key.hex`. Keep a
    separate secure backup. Never commit the private key. The secret is
    already configured for this repository.
-   For macOS, also configure `MACOS_SIGNING_CERTIFICATE` with the base64
+   For local Mac signing, set the Actions repository variable
+   `WREN_LOCAL_MACOS_SIGNING=true` and follow the local steps below.
+   For signing on the runner instead, configure `MACOS_SIGNING_CERTIFICATE` with the base64
    PKCS#12 export of the persistent code-signing certificate and private key,
    and `MACOS_SIGNING_PASSWORD` with its export password. Use a Developer ID
    Application identity for distribution and keep it consistent across
@@ -57,13 +58,33 @@ updates to normal users; Wren reports the failed check in Settings.
    keychain after packaging. Missing credentials stop macOS release packaging;
    it never falls back to an ad-hoc signature.
 3. Push the version tag. `.github/workflows/release.yml` runs format, lint,
-   tests and the dependency/font notice check, then builds the Linux x86_64,
-   Windows x86_64, and macOS arm64
-   packages. It checks that the signing key matches the compiled public key,
-   signs `checksums.txt`, and creates a **draft** release.
+   tests and the dependency/font notice check, then builds Wren for Linux
+   x86_64, Windows x86_64 and macOS arm64. When signing on the runner, it
+   checks that the signing key matches the compiled public key, signs
+   `checksums.txt` and creates a **draft** release.
 4. Inspect the packages and release notes, complete the live-account and
    OSS acceptance checks, then publish the draft. This publication is what
    makes the update available to users.
+
+### Signing on a Mac
+
+With local signing enabled, the workflow leaves the Linux and Windows
+archives and a separate `macos-for-signing` executable in the tag run.
+It skips the automatic draft. Keep the Developer ID private key on the Mac.
+
+1. Check out the tag. Put the executable in
+   `target/aarch64-apple-darwin/release/wren` and make it executable.
+   Set `CODESIGN_IDENTITY` to the Developer ID Application identity and run
+   `packaging/release.sh aarch64-apple-darwin <version>` without the leading v.
+2. Sign the DMG with the same identity and a secure timestamp. Submit it with
+   `xcrun notarytool submit`, wait for acceptance, then staple and validate
+   the ticket with `xcrun stapler`. Check the mounted app with `codesign` and
+   `spctl`. Never distribute the intermediate executable.
+3. Collect the final DMG and the two portable archives. Run the workflow's
+   checksum and Ed25519 signing commands with the matching private key.
+   Verify all three hashes and the signature against the pinned key, then
+   create a draft with the packages, `checksums.txt` and `checksums.txt.sig`.
+   Inspect it before publishing as in step 4 above.
 
 Stable builds follow GitHub's latest stable release. Builds whose Cargo
 version contains a prerelease suffix follow newer prereleases too.

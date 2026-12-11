@@ -49,14 +49,23 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked --release --target ${{ matrix.target }} --bin wren
+      # For a Mac-held private key, only export the executable to the maintainer.
+      # Keep it outside release-* and never draft an incomplete update.
+      - name: Save macOS executable for local signing
+        if: runner.os == 'macOS' && vars.WREN_LOCAL_MACOS_SIGNING == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-for-signing
+          path: target/${{ matrix.target }}/release/wren
+          if-no-files-found: error
       - name: Import persistent macOS signing identity
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && vars.WREN_LOCAL_MACOS_SIGNING != 'true'
         env:
           MACOS_SIGNING_CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
           MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
         run: packaging/macos/import-signing-identity.sh
       - name: Package Linux or macOS
-        if: runner.os != 'Windows'
+        if: runner.os == 'Linux' || (runner.os == 'macOS' && vars.WREN_LOCAL_MACOS_SIGNING != 'true')
         shell: bash
         env:
           RELEASE_TAG: ${{ github.ref_name }}
@@ -83,14 +92,17 @@ jobs:
         if: always() && runner.os == 'macOS' && env.CODESIGN_KEYCHAIN != ''
         run: security delete-keychain "$CODESIGN_KEYCHAIN"
       - uses: actions/upload-artifact@v7
+        if: runner.os != 'macOS' || vars.WREN_LOCAL_MACOS_SIGNING != 'true'
         with:
           name: release-${{ matrix.target }}
+          if-no-files-found: error
           path: |
             dist/*.tar.gz
             dist/*.zip
             dist/*.dmg
 
   publish:
+    if: vars.WREN_LOCAL_MACOS_SIGNING != 'true'
     needs: package
     runs-on: ubuntu-latest
     permissions:

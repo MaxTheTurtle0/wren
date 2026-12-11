@@ -3377,7 +3377,7 @@ THIS SOFTWARE.
 ISC License (ISC)
 
 Used by:
-  rustls-webpki 0.103.15 <https://github.com/rustls/webpki>
+  rustls-webpki 0.103.17 <https://github.com/rustls/webpki>
     Source: registry+https://github.com/rust-lang/crates.io-index
 
 Except as otherwise noted, this project is licensed under the following
@@ -3758,7 +3758,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  form_urlencoded 1.2.2 <https://github.com/servo/rust-url>
+  form_urlencoded 1.2.3 <https://github.com/servo/rust-url>
     Author: The rust-url developers
     Source: registry+https://github.com/rust-lang/crates.io-index
 
@@ -3802,7 +3802,7 @@ Used by:
   percent-encoding 2.3.2 <https://github.com/servo/rust-url/>
     Author: The rust-url developers
     Source: registry+https://github.com/rust-lang/crates.io-index
-  url 2.5.8 <https://github.com/servo/rust-url>
+  url 2.5.9 <https://github.com/servo/rust-url>
     Author: The rust-url developers
     Source: registry+https://github.com/rust-lang/crates.io-index
 
@@ -4093,10 +4093,10 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  libsqlite3-sys 0.38.2 <https://github.com/rusqlite/rusqlite>
+  libsqlite3-sys 0.39.1 <https://github.com/rusqlite/rusqlite>
     Author: The rusqlite developers
     Source: registry+https://github.com/rust-lang/crates.io-index
-  rusqlite 0.40.2 <https://github.com/rusqlite/rusqlite>
+  rusqlite 0.41.1 <https://github.com/rusqlite/rusqlite>
     Author: The rusqlite developers
     Source: registry+https://github.com/rust-lang/crates.io-index
 
@@ -7969,7 +7969,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  ctutils 0.4.3 <https://github.com/RustCrypto/utils>
+  ctutils 0.4.9 <https://github.com/RustCrypto/utils>
     Author: RustCrypto Developers
     Source: registry+https://github.com/rust-lang/crates.io-index
 
@@ -8840,7 +8840,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 MIT License (MIT)
 
 Used by:
-  wren 0.3.7 <https://github.com/MaxTheTurtle0/wren>
+  wren 0.3.8 <https://github.com/MaxTheTurtle0/wren>
 
 MIT License
 
@@ -9684,7 +9684,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  wren 0.3.7 <https://github.com/MaxTheTurtle0/wren>
+  wren 0.3.8 <https://github.com/MaxTheTurtle0/wren>
   wren-relay 0.1.0 <https://github.com/MaxTheTurtle0/wren>
 
 MIT License
@@ -10277,7 +10277,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  wren 0.3.7 <https://github.com/MaxTheTurtle0/wren>
+  wren 0.3.8 <https://github.com/MaxTheTurtle0/wren>
   accesskit 0.25.2 <https://github.com/AccessKit/accesskit>
     Author: The AccessKit contributors
     Source: registry+https://github.com/rust-lang/crates.io-index
@@ -10404,7 +10404,7 @@ Used by:
     Author: Dan Gohman <dev@sunfishcode.online>
     Author: Jakub Konka <kubkon@jakubkonka.com>
     Source: registry+https://github.com/rust-lang/crates.io-index
-  rustix 1.1.5 <https://github.com/bytecodealliance/rustix>
+  rustix 1.1.6 <https://github.com/bytecodealliance/rustix>
     Author: Dan Gohman <dev@sunfishcode.online>
     Author: Jakub Konka <kubkon@jakubkonka.com>
     Source: registry+https://github.com/rust-lang/crates.io-index
@@ -10423,7 +10423,7 @@ Used by:
     Author: Erick Tryzelaar <erick.tryzelaar@gmail.com>
     Author: David Tolnay <dtolnay@gmail.com>
     Source: registry+https://github.com/rust-lang/crates.io-index
-  serde_json 1.0.152 <https://github.com/serde-rs/json>
+  serde_json 1.0.157 <https://github.com/serde-rs/json>
     Source: registry+https://github.com/rust-lang/crates.io-index
   serde_path_to_error 0.1.20 <https://github.com/dtolnay/path-to-error>
     Author: David Tolnay <dtolnay@gmail.com>
