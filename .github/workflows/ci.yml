@@ -57,14 +57,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Tests (unit, Graph against a mock server, headless UI)
         run: cargo test --locked --workspace --all-targets
-      - name: macOS window smoke test
+      - name: Build macOS smoke test bundle
         if: runner.os == 'macOS'
-        timeout-minutes: 5
         env:
           CODESIGN_IDENTITY: '-'
         run: |
           cargo build --locked --release
-          packaging/macos/bundle.sh target/release/wren "$RUNNER_TEMP/Wren.app" 0.1.0
+          packaging/macos/bundle.sh target/release/wren "$RUNNER_TEMP/Wren.app" "$(cargo pkgid | sed 's/.*[#@]//')"
+      - name: macOS window smoke test
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
           open -W -n "$RUNNER_TEMP/Wren.app" --args --screenshot "$RUNNER_TEMP/wren-demo.png" --page chats --size 1280x800 --screenshot-delay 3000
           test -s "$RUNNER_TEMP/wren-demo.png"
       - name: macOS screenshot
