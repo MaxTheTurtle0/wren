@@ -563,6 +563,8 @@ fn conversation(
     let count = conv.map_or(0, |c| c.messages.len());
     let messages = col()
         .key("messages")
+        // Keep drag selection continuous across rich-text blocks and virtual rows.
+        .selection_group(true)
         .w_full()
         .growth(rune::GrowthSpec::default())
         .virtual_rows(
@@ -657,7 +659,7 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
         );
     }
     if let Some(sub) = &m.subject {
-        content = content.child(label_text(sub, 15., 600., t.fg));
+        content = content.child(label_text(sub, 15., 600., t.fg).selectable(true));
     }
     if m.deleted {
         content = content.child(label_text("Message deleted", 13., 400., t.muted));
@@ -807,8 +809,19 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
 }
 fn rich(s: &State, t: Theme, m: &Message) -> El {
     use crate::html::Block;
-    let mut body = col().gap(4.).w_full();
+    // Keep prose readable on wide windows. A soft wrap and a hard break
+    // should advance by roughly the same amount.
+    let mut body = col().w_full().max_w(760.).gap(1.);
+    let mut breaks = 1u8;
     for b in &m.body.blocks {
+        if matches!(b, Block::Paragraph(spans) if spans.iter().all(|s| s.text.is_empty())) {
+            breaks = breaks.saturating_add(1);
+            continue;
+        }
+        let before = std::mem::replace(&mut breaks, 1);
+        if before > 1 {
+            body = body.child(el().h(21. * f32::from(before - 1) - 1.));
+        }
         let spans = match b {
             Block::Image { src, .. } => {
                 let image = match s.app.media.get(src) {
@@ -827,8 +840,11 @@ fn rich(s: &State, t: Theme, m: &Message) -> El {
             }
             Block::Code(code) => {
                 body = body.child(
-                    label_text(code, 13., 400., t.fg)
+                    text(code.clone())
+                        .font(TextStyle::new(13., 400.).lh(20.))
+                        .color(t.fg)
                         .selectable(true)
+                        .copy_breaks(before, 1)
                         .wrap_anywhere()
                         .padding(10.)
                         .fill(t.active)
@@ -883,20 +899,19 @@ fn rich(s: &State, t: Theme, m: &Message) -> El {
                 styles.push(range);
             }
         }
-        let mut p = label_text(
-            value,
-            14.,
-            if matches!(b, Block::Heading(_)) {
-                600.
-            } else {
-                400.
-            },
-            t.fg,
-        )
-        .spans(styles)
-        .wrap_anywhere()
-        .selectable(true)
-        .w_full();
+        let weight = if matches!(b, Block::Heading(_)) {
+            600.
+        } else {
+            400.
+        };
+        let mut p = text(value)
+            .font(TextStyle::new(14., weight).lh(20.))
+            .color(t.fg)
+            .spans(styles)
+            .wrap_anywhere()
+            .selectable(true)
+            .copy_breaks(before, 1)
+            .w_full();
         if !links.is_empty() {
             for link in links {
                 p = p.link(link);

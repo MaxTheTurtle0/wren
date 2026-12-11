@@ -3,7 +3,7 @@
 //! Graph hands chat and channel messages over as an HTML fragment. Wren has
 //! no browser engine, so [`parse`] reads the small subset Teams writes
 //! (paragraphs, emphasis, links, code, quotes, lists, mentions, emoji,
-//! inline images) into [`RichText`], which the interface lays out with egui.
+//! inline images) into [`RichText`], which the interface lays out with Rune.
 //! Anything else degrades to its text. [`compose`] goes the other way: the
 //! composer's light markdown becomes the HTML Graph accepts.
 //!
@@ -384,6 +384,7 @@ fn named_entity(name: &str) -> Option<&'static str> {
 #[derive(Default)]
 struct Builder {
     blocks: Vec<Block>,
+    paragraph_start: Option<usize>,
     spans: Vec<Span>,
     styles: Vec<(String, Style)>,
     quote_depth: usize,
@@ -464,8 +465,18 @@ impl Builder {
             pre.push('\n');
             return;
         }
-        // A <br> ends the line but keeps the block's kind for the next one.
+        // A second <br> on an already empty line is an explicit blank line.
+        let before = self.blocks.len();
         self.flush();
+        if self.blocks.len() == before {
+            self.blank_line();
+        }
+    }
+
+    fn blank_line(&mut self) {
+        if !self.blocks.is_empty() {
+            self.blocks.push(Block::Paragraph(Vec::new()));
+        }
     }
 
     /// Ends the current block of inline text, if it has any.
@@ -475,9 +486,8 @@ impl Builder {
             let trimmed = last.text.trim_end().len();
             last.text.truncate(trimmed);
         }
-        if let Some(first) = spans.first_mut() {
-            first.text = first.text.trim_start().to_owned();
-        }
+        // text() already discards leading HTML whitespace. Keep indentation
+        // authored with non-breaking spaces.
         spans.retain(|span| !span.text.is_empty());
         if spans.is_empty() {
             return;
@@ -534,7 +544,11 @@ impl Builder {
                 }
             }
             "br" => self.line_break(),
-            "p" | "div" | "tr" | "section" | "article" | "header" | "footer" | "table" => {
+            "p" | "div" => {
+                self.flush();
+                self.paragraph_start = Some(self.blocks.len());
+            }
+            "tr" | "section" | "article" | "header" | "footer" | "table" => {
                 self.flush();
             }
             "td" | "th" => {
@@ -628,9 +642,13 @@ impl Builder {
             | "span" => self.pop_style(name),
             "code" if self.pre.is_none() => self.pop_style(name),
             "emoji" => self.skip_text = self.skip_text.saturating_sub(1),
-            "p" | "div" | "tr" | "section" | "article" | "header" | "footer" | "table" => {
-                self.flush()
+            "p" | "div" => {
+                self.flush();
+                if self.paragraph_start.take() == Some(self.blocks.len()) {
+                    self.blank_line();
+                }
             }
+            "tr" | "section" | "article" | "header" | "footer" | "table" => self.flush(),
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush();
                 self.heading = false;
@@ -681,6 +699,9 @@ pub fn parse(html: &str) -> RichText {
         builder.blocks.push(Block::Code(code));
     }
     builder.flush();
+    while matches!(builder.blocks.last(), Some(Block::Paragraph(spans)) if spans.is_empty()) {
+        builder.blocks.pop();
+    }
     RichText {
         blocks: builder.blocks,
     }
@@ -971,6 +992,27 @@ mod tests {
             panic!("paragraph expected");
         };
         assert!(first[1].style.bold);
+    }
+
+    #[test]
+    fn teams_spacing_survives_parsing_and_copying() {
+        for html in [
+            "First<br><br>Second",
+            "<p>First</p><p>&nbsp;</p><p>Second</p>",
+            "<p>First</p><p><br></p><p>Second</p><p></p>",
+            "<div>First</div><div><br/></div><div>Second</div>",
+            "<div>First</div><div>&nbsp;</div><div>Second</div>",
+        ] {
+            assert_eq!(parse(html).to_plain(), "First\n\nSecond");
+        }
+        assert_eq!(
+            parse("Run<br>&nbsp;&nbsp;git status").to_plain(),
+            "Run\n  git status"
+        );
+        assert_eq!(
+            parse(&compose("First\n\nSecond")).to_plain(),
+            "First\n\nSecond"
+        );
     }
 
     #[test]

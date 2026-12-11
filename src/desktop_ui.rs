@@ -1139,6 +1139,58 @@ mod tests {
         assert!(rt.state.app.overlay.is_none());
     }
     #[test]
+    fn drag_and_copy_across_paragraphs_and_messages_in_either_direction() {
+        let mut rt = demo();
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        rt.update(|s, _| {
+            let id = s.app.open.clone().unwrap();
+            s.app.conversations.get_mut(&id).unwrap().messages = ["First\n\nSecond", "Third"]
+                .into_iter()
+                .map(|body| Message {
+                    id: body.into(),
+                    author: "Sender".into(),
+                    body: crate::html::RichText::plain(body),
+                    ..Default::default()
+                })
+                .collect();
+            s.revision += 1;
+        });
+        rt.frame(1. / 60.);
+        let elements = rt.elements();
+        let edge = |text, end| {
+            let [x, y, w, h] = elements
+                .iter()
+                .find(|e| e.text.as_deref() == Some(text))
+                .unwrap()
+                .rect;
+            (if end { x + w - 1. } else { x + 1. }, y + h / 2.)
+        };
+        let first = edge("First", false);
+        let last = edge("Third", true);
+        for (start, end) in [(first, last), (last, first)] {
+            clipboard.set_text("");
+            rt.pointer_move(start.0, start.1);
+            rt.pointer_down(start.0, start.1);
+            rt.pointer_move(end.0, end.1);
+            rt.pointer_up(end.0, end.1);
+            rt.frame(1. / 60.);
+            rt.key(KeyEvent {
+                key: Key::Command('c'),
+                mods: rune::Mods {
+                    cmd: true,
+                    ..Default::default()
+                },
+            });
+            rt.frame(1. / 60.);
+            assert_eq!(
+                clipboard.text().as_deref().map(String::as_str),
+                Some("First\n\nSecond\nThird")
+            );
+        }
+    }
+
+    #[test]
     fn chat_messages_land_on_the_first_frame() {
         fn assert_landed(rt: &mut Runtime<State>) {
             let id = rt.state.app.open.as_ref().unwrap();

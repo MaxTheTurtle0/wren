@@ -333,6 +333,26 @@ impl Store {
         Ok(rows.filter_map(|json| from_json(&json.ok()?)).collect())
     }
 
+    /// Old cache entries hold parsed blocks, so missing blank lines cannot be
+    /// recovered from them. Use the normal next chat fetch for the latest page
+    /// once, then resume incremental updates. Keep serving cached rows offline.
+    pub fn chat_cursor(&self, conversation: &ConversationId) -> Option<i64> {
+        self.meta(&format!("paragraphs:{}", conversation.chat_id()?))?;
+        self.last_modified(conversation)
+    }
+
+    pub fn save_chat_page(
+        &mut self,
+        conversation: &ConversationId,
+        messages: &[Message],
+    ) -> rusqlite::Result<()> {
+        self.save_messages(conversation, messages)?;
+        if let Some(chat) = conversation.chat_id() {
+            self.set_meta(&format!("paragraphs:{chat}"), "1")?;
+        }
+        Ok(())
+    }
+
     /// The newest change Wren has seen in a conversation, for date-ranged
     /// refreshes.
     pub fn last_modified(&self, conversation: &ConversationId) -> Option<i64> {
@@ -514,6 +534,23 @@ mod tests {
             .unwrap();
         let ids: Vec<String> = store.chats().unwrap().into_iter().map(|c| c.id).collect();
         assert_eq!(ids, ["new", "mid", "old"]);
+    }
+
+    #[test]
+    fn old_chats_refresh_formatting_once_without_losing_older_history() {
+        let mut store = Store::in_memory().unwrap();
+        let chat = ConversationId::Chat("chat".into());
+        store
+            .save_messages(&chat, &[message("1", 1, "older"), message("2", 2, "a\nb")])
+            .unwrap();
+        assert_eq!(store.chat_cursor(&chat), None);
+        store
+            .save_chat_page(&chat, &[message("2", 2, "a\n\nb")])
+            .unwrap();
+        assert_eq!(store.chat_cursor(&chat), Some(2));
+        let cached = store.messages(&chat, 2).unwrap();
+        assert_eq!(cached[0].body.to_plain(), "older");
+        assert_eq!(cached[1].body.to_plain(), "a\n\nb");
     }
 
     #[test]

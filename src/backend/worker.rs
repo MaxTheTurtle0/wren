@@ -736,7 +736,7 @@ impl Worker {
                     }
                 };
                 let more = page.older.is_some() || page.messages.len() >= crate::graph::api::PAGE;
-                save(&store, &conversation, &page.messages).await;
+                save(&store, &conversation, &page.messages, Merge::Older).await;
                 out.send(Event::Messages {
                     conversation: conversation.clone(),
                     messages: page.messages,
@@ -838,7 +838,13 @@ impl Worker {
             match result {
                 Ok(message) => {
                     if message.reply_to.is_none() {
-                        save(&store, &conversation, std::slice::from_ref(&message)).await;
+                        save(
+                            &store,
+                            &conversation,
+                            std::slice::from_ref(&message),
+                            Merge::Changes,
+                        )
+                        .await;
                     }
                     out.send(Event::Sent {
                         conversation,
@@ -1345,7 +1351,12 @@ async fn emit_cache(store: &Arc<Mutex<Store>>, out: &Outbox) {
     });
 }
 
-async fn save(store: &Arc<Mutex<Store>>, conversation: &ConversationId, messages: &[Message]) {
+async fn save(
+    store: &Arc<Mutex<Store>>,
+    conversation: &ConversationId,
+    messages: &[Message],
+    merge: Merge,
+) {
     if messages.is_empty() {
         return;
     }
@@ -1354,7 +1365,12 @@ async fn save(store: &Arc<Mutex<Store>>, conversation: &ConversationId, messages
     let messages = messages.to_vec();
     let _ = tokio::task::spawn_blocking(move || {
         let mut store = store.lock().unwrap_or_else(|p| p.into_inner());
-        if let Err(error) = store.save_messages(&conversation, &messages) {
+        let result = if merge == Merge::Latest && !conversation.is_channel() {
+            store.save_chat_page(&conversation, &messages)
+        } else {
+            store.save_messages(&conversation, &messages)
+        };
+        if let Err(error) = result {
             log::warn!("could not cache messages: {error}");
         }
     })
@@ -1438,7 +1454,7 @@ async fn fetch_resource(
                     store
                         .messages(conversation, CACHED_MESSAGES)
                         .unwrap_or_default(),
-                    store.last_modified(conversation),
+                    store.chat_cursor(conversation),
                 )
             };
             let had_cache = !cached.is_empty();
@@ -1461,7 +1477,7 @@ async fn fetch_resource(
                     if let Some(since) = since.filter(|_| had_cache) {
                         let changes = graph.chat_changes(chat, since - 1_000).await?;
                         if changes.len() < crate::graph::api::PAGE * 4 {
-                            save(store, conversation, &changes).await;
+                            save(store, conversation, &changes, Merge::Changes).await;
                             out.send(Event::Messages {
                                 conversation: conversation.clone(),
                                 messages: changes,
@@ -1476,7 +1492,7 @@ async fn fetch_resource(
                     remember_link(links, conversation, page.older.clone());
                     let more =
                         page.older.is_some() || page.messages.len() >= crate::graph::api::PAGE;
-                    save(store, conversation, &page.messages).await;
+                    save(store, conversation, &page.messages, Merge::Latest).await;
                     out.send(Event::Messages {
                         conversation: conversation.clone(),
                         messages: page.messages,
@@ -1489,7 +1505,7 @@ async fn fetch_resource(
                     let page = graph.channel_messages(team, channel, None).await?;
                     out.send(Event::ChannelAccess(Access::Granted));
                     remember_link(links, conversation, page.older.clone());
-                    save(store, conversation, &page.messages).await;
+                    save(store, conversation, &page.messages, Merge::Latest).await;
                     out.send(Event::Messages {
                         conversation: conversation.clone(),
                         messages: page.messages,

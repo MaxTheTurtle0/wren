@@ -13,7 +13,7 @@ Developer ID signing and notarization.
 
 ![Wren in dark mode](docs/screenshots/chats-dark.png)
 
-> **Status: early preview (0.3.8).** The interface, sign-in, Graph integration
+> **Status: early preview (0.3.9).** The interface, sign-in, Graph integration
 > and cache are tested against mocks. The maintainer has also completed the
 > live-account acceptance checks, including real push notifications. See
 > [what works and what was verified](docs/features.md) for the verified scope
@@ -95,7 +95,7 @@ APIs serve work and school accounts only.
 
 | Platform | Command |
 |---|---|
-| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.8` |
+| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.9` |
 | Linux | `cargo build --release && packaging/linux/install.sh` (installs to `~/.local`) |
 | Windows | `cargo build --release` (icon and version embedded by `build.rs`) |
 
@@ -110,6 +110,9 @@ development and can ask for approval again after each replacement. See
 [macOS signing and recurring Keychain prompts](docs/macos-keychain.md).
 
 ## Keyboard
+
+Drag across lines and messages to select text, then press `⌘C` (Ctrl+C on
+Windows and Linux) to copy. Wren preserves blank lines between paragraphs.
 
 `⌘B` toggle the sidebar · `⌘K` jump anywhere or search messages · `⌘N` new chat · `⌘1–4` sections ·
 `Alt ↑/↓` previous or next conversation · `⌘⇧A` next account · `Enter` send ·
