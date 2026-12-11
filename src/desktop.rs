@@ -272,6 +272,16 @@ fn apply_page(app: &mut App, page: &str) {
                     app.drafts.entry(id).or_default().text = "Hi @".into();
                 }
             }
+            "highlight" => {
+                let launch = ConversationId::Chat("19:demo-launch@thread.v2".into());
+                app.actions.push(Action::OpenConversation(launch.clone()));
+                let draft = app.drafts.entry(launch).or_default();
+                draft.text = "Thanks @Margaret Hamilton, I'll double-check.".into();
+                draft.mentions.push(wren::model::MentionRef {
+                    user_id: "u-margaret".into(),
+                    name: "Margaret Hamilton".into(),
+                });
+            }
             "mention" => {
                 let launch = ConversationId::Chat("19:demo-launch@thread.v2".into());
                 app.actions.push(Action::OpenConversation(launch.clone()));

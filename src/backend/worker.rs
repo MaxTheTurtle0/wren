@@ -1305,6 +1305,7 @@ fn describe(resource: &Resource) -> &'static str {
         Resource::Messages(_) => "Loading messages",
         Resource::Teams => "Loading teams",
         Resource::Channels(_) => "Loading channels",
+        Resource::ChannelMembers { .. } => "Loading channel members",
         Resource::Calendar => "Loading the calendar",
         Resource::Presence => "Loading presence",
         Resource::MyPresence => "Loading your status",
@@ -1539,6 +1540,16 @@ async fn fetch_resource(
             for task in tasks {
                 let _ = task.await;
             }
+        }
+        Resource::ChannelMembers { team, channel } => {
+            let members = graph.channel_members(team, channel).await?;
+            out.send(Event::ChannelMembers {
+                conversation: ConversationId::Channel {
+                    team: team.clone(),
+                    channel: channel.clone(),
+                },
+                members,
+            });
         }
         Resource::Channels(team) => {
             let channels = graph.channels(team).await?;

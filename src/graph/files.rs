@@ -191,7 +191,7 @@ impl Graph {
     }
 
     /// A view link for everyone in the organisation, for files posted in
-    /// channels (whose members Wren does not list).
+    /// channels, independent of permission to list members.
     pub async fn organization_link(&self, item: &str) -> Result<(), GraphError> {
         self.post_no_content(
             &format!("me/drive/items/{}/createLink", segment(item)),

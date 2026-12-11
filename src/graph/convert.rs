@@ -30,6 +30,14 @@ fn body_text(body: Option<&g::ItemBody>) -> html::RichText {
     }
 }
 
+pub fn member(member: g::ConversationMember) -> Option<Member> {
+    Some(Member {
+        user_id: member.user_id.filter(|id| !id.is_empty())?,
+        display_name: member.display_name.unwrap_or_default(),
+        email: member.email,
+    })
+}
+
 pub fn chat(chat: g::Chat) -> Chat {
     let kind = match chat.chat_type.as_deref() {
         Some("group") => ChatKind::Group,
@@ -40,13 +48,7 @@ pub fn chat(chat: g::Chat) -> Chat {
         .members
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|member| {
-            Some(Member {
-                user_id: member.user_id?,
-                display_name: member.display_name.unwrap_or_default(),
-                email: member.email,
-            })
-        })
+        .filter_map(member)
         .collect();
     let preview = chat.last_message_preview.map(|preview| {
         let deleted = preview.is_deleted.unwrap_or(false);

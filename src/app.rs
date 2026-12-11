@@ -50,6 +50,8 @@ pub struct Conversation {
     pub fresh: bool,
     /// Measured row heights, by message id (virtualized list).
     pub heights: HashMap<String, f32>,
+    /// Only requested for @ completion. Evicted with the conversation.
+    pub channel_members: Vec<Member>,
     /// Channel threads shown expanded.
     pub expanded: HashSet<String>,
     /// First visible row and its offset from the viewport top.
@@ -379,6 +381,18 @@ impl Account {
 
     pub fn chat(&self, id: &str) -> Option<&Chat> {
         self.chats.iter().find(|chat| chat.id == id)
+    }
+
+    /// The only source for mention suggestions. Directory search is for new chats.
+    pub fn mention_members(&self, id: &ConversationId) -> &[Member] {
+        match id {
+            ConversationId::Chat(chat) => self.chat(chat).map(|c| c.members.as_slice()),
+            ConversationId::Channel { .. } => self
+                .conversations
+                .get(id)
+                .map(|c| c.channel_members.as_slice()),
+        }
+        .unwrap_or_default()
     }
 
     pub fn channel(&self, team: &str, channel: &str) -> Option<&Channel> {
@@ -754,6 +768,20 @@ impl App {
         }
     }
 
+    /// Called once when the person starts a channel mention, never per keystroke.
+    pub fn load_channel_members(&mut self) {
+        let Some(ConversationId::Channel { team, channel }) = self.open.clone() else {
+            return;
+        };
+        if !self.ensure_scope(crate::auth::CHANNEL_MEMBERS_SCOPE) {
+            return;
+        }
+        let resource = Resource::ChannelMembers { team, channel };
+        if !self.loading.contains(&resource) {
+            self.fetch(resource, Trigger::Opened);
+        }
+    }
+
     /// Asks for whatever the current view shows.
     fn fetch_view(&self, trigger: Trigger) {
         match self.section {
@@ -1060,6 +1088,19 @@ impl App {
                 }
                 self.teams = teams;
             }
+            Event::ChannelMembers {
+                conversation,
+                members,
+            } => {
+                if self.open.as_ref() == Some(&conversation)
+                    || self.conversations.contains_key(&conversation)
+                {
+                    self.conversations
+                        .entry(conversation)
+                        .or_default()
+                        .channel_members = members;
+                }
+            }
             Event::Channels { team, channels } => match team {
                 Some(team) => {
                     self.channels.insert(team, channels);
@@ -1178,6 +1219,14 @@ impl App {
             }
             Event::Loading(resource, on) => {
                 if on {
+                    if let Resource::ChannelMembers { team, channel } = &resource
+                        && let Some(view) = self.conversations.get_mut(&ConversationId::Channel {
+                            team: team.clone(),
+                            channel: channel.clone(),
+                        })
+                    {
+                        view.channel_members.clear();
+                    }
                     self.loading.insert(resource);
                 } else {
                     self.loading.remove(&resource);
@@ -1812,9 +1861,7 @@ impl App {
                 let extra_scopes: Vec<_> = crate::auth::OPTIONAL_SCOPES
                     .iter()
                     .copied()
-                    .filter(|&scope| {
-                        scope != crate::auth::CHANNEL_READ_SCOPE && !self.has_scope(scope)
-                    })
+                    .filter(|&scope| !crate::auth::needs_admin(scope) && !self.has_scope(scope))
                     .map(str::to_owned)
                     .collect();
                 if !extra_scopes.is_empty() {
@@ -2351,8 +2398,7 @@ impl App {
             message.id = format!("demo-{}", self.next_local);
         }
         // Who can open the files: everyone in the chat. Channel uploads get
-        // an organisation link instead (Graph does not list channel members
-        // with Wren's permissions).
+        // an organisation link independently of the optional mention picker.
         let recipients: Vec<String> = match &conversation {
             ConversationId::Chat(chat) => self
                 .chat(chat)

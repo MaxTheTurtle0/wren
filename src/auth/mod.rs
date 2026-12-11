@@ -39,6 +39,13 @@ pub const SIGN_IN_SCOPES: &[&str] = &[
 /// separately (incremental consent) when someone opens a channel.
 pub const CHANNEL_READ_SCOPE: &str = "ChannelMessage.Read.All";
 
+/// Only for the channel mention picker. Requires administrator approval.
+pub const CHANNEL_MEMBERS_SCOPE: &str = "ChannelMember.Read.All";
+
+pub fn needs_admin(scope: &str) -> bool {
+    matches!(scope, CHANNEL_READ_SCOPE | CHANNEL_MEMBERS_SCOPE)
+}
+
 /// Starting new chats. User-consentable; asked for on first use.
 pub const CHAT_CREATE_SCOPE: &str = "Chat.Create";
 
@@ -58,6 +65,7 @@ pub const ONLINE_MEETINGS_SCOPE: &str = "OnlineMeetings.Read";
 /// needs it (incremental consent).
 pub const OPTIONAL_SCOPES: &[&str] = &[
     CHANNEL_READ_SCOPE,
+    CHANNEL_MEMBERS_SCOPE,
     CHAT_CREATE_SCOPE,
     FILES_SCOPE,
     PRESENCE_WRITE_SCOPE,
@@ -69,6 +77,9 @@ pub fn scope_reason(scope: &str) -> &'static str {
     match scope {
         CHANNEL_READ_SCOPE => {
             "Reading channel posts. Your administrator must approve this permission."
+        }
+        CHANNEL_MEMBERS_SCOPE => {
+            "Showing people who belong to this channel when you type @. Your administrator must approve this permission."
         }
         CHAT_CREATE_SCOPE => "Starting new chats with people in your organisation.",
         FILES_SCOPE => {

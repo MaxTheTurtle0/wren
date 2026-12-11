@@ -384,7 +384,12 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         s.revision = s.revision.wrapping_add(1);
         s.index();
     }
-    s.mentions.update(&s.fields.composer, &s.app) || dirty
+    s.mentions.update(
+        &s.fields.composer,
+        &mut s.app,
+        notified,
+        tx.focus_within("composer"),
+    ) || dirty
 }
 /// Window shortcuts take precedence over a focused field's editing commands.
 pub fn window_shortcut(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -520,6 +525,8 @@ struct Theme {
     fg: Color,
     muted: Color,
     accent: Color,
+    mention: Color,
+    mention_bg: Color,
     on_accent: Color,
 }
 impl Theme {
@@ -535,8 +542,13 @@ impl Theme {
             fg: c(0xf1f1f1, 0x171717),
             muted: c(0xa0a0a0, 0x626262),
             accent: c(0x85bcfa, 0x1558ae),
+            mention: c(0xd0b8ff, 0x6034a5),
+            mention_bg: c(0x302440, 0xefe8fc),
             on_accent: c(0x07121d, 0xffffff),
         }
+    }
+    fn highlight_mention(self, span: rune::Span) -> rune::Span {
+        span.color(self.mention).bg(self.mention_bg, 1.5).bold()
     }
     fn button(self, label: impl Into<String>, action: Action) -> El {
         let name = label.into();
@@ -832,9 +844,119 @@ mod tests {
     }
 
     #[test]
+    fn mentions_in_a_direct_chat_never_fall_back_to_other_chats() {
+        let mut rt = demo();
+        click(&mut rt, "composer");
+        rt.paste("@");
+        rt.frame(1. / 60.);
+        assert!(rt.find("mention-0").is_some());
+        assert!(rt.find("mention-1").is_none());
+        rt.paste("Grace");
+        rt.frame(1. / 60.);
+        assert!(rt.find("Mentions").is_none());
+    }
+
+    #[test]
+    fn mentions_are_distinct_from_links_in_both_themes() {
+        for dark in [false, true] {
+            let t = Theme::new(dark);
+            let span = t.highlight_mention(rune::Span::new(0, 5));
+            assert_ne!(span.color, Some(t.accent));
+            assert_ne!(span.color, Some(t.fg));
+            assert_eq!(span.bg, Some(t.mention_bg));
+        }
+    }
+
+    #[test]
+    fn channel_picker_requires_access_and_only_queries_the_open_channel() {
+        let mut rt = demo();
+        let id = ConversationId::Channel {
+            team: "t-eng".into(),
+            channel: "19:eng-desktop@thread.tacv2".into(),
+        };
+        let (backend, mut commands) = Backend::recording();
+        rt.update(|s, _| {
+            s.action(Action::OpenConversation(id.clone()));
+            s.app.demo = false;
+            s.app.backend = backend;
+            s.app.granted = crate::auth::CHANNEL_READ_SCOPE.into();
+        });
+        rt.frame(1. / 60.);
+        click(&mut rt, "composer");
+        rt.paste("@");
+        rt.frame(1. / 60.);
+        assert!(rt.find("enable-channel-mentions").is_some());
+        assert!(rt.find("mention-0").is_none());
+        assert!(
+            !std::iter::from_fn(|| commands.try_recv().ok()).any(|cmd| matches!(
+                cmd,
+                Command::SignIn { .. }
+                    | Command::Fetch {
+                        resource: crate::sync::Resource::ChannelMembers { .. },
+                        ..
+                    }
+            ))
+        );
+        click(&mut rt, "enable-channel-mentions");
+        assert_eq!(
+            rt.state.app.overlay,
+            Some(Overlay::Consent(crate::auth::CHANNEL_MEMBERS_SCOPE))
+        );
+        rt.update(|s, _| {
+            s.app.overlay = None;
+            s.app.granted.push_str(" ChannelMember.Read.All");
+            s.fields.composer = TextEdit::default();
+            s.app
+                .conversations
+                .get_mut(&id)
+                .unwrap()
+                .channel_members
+                .clear();
+        });
+        rt.frame(1. / 60.);
+        click(&mut rt, "composer");
+        rt.paste("@");
+        rt.frame(1. / 60.);
+        rt.paste("Gr");
+        rt.frame(1. / 60.);
+        assert!(rt.find("mention-0").is_none());
+        let fetches = std::iter::from_fn(|| commands.try_recv().ok())
+            .filter_map(|cmd| match cmd {
+                Command::Fetch {
+                    resource: crate::sync::Resource::ChannelMembers { team, channel },
+                    trigger: crate::sync::Trigger::Opened,
+                } => Some(ConversationId::Channel { team, channel }),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(fetches, std::slice::from_ref(&id));
+        rt.update(|s, _| {
+            s.app.handle(
+                Event::ChannelMembers {
+                    conversation: id,
+                    members: vec![Member {
+                        user_id: "u-grace".into(),
+                        display_name: "Grace Hopper".into(),
+                        email: None,
+                    }],
+                },
+                &s.ctx,
+            );
+            s.notified.store(true, std::sync::atomic::Ordering::Release);
+        });
+        rt.frame(1. / 60.);
+        assert!(rt.find("mention-0").is_some());
+        assert!(rt.find("mention-1").is_none());
+        picker_keypress(&mut rt, Key::Tab);
+        assert_eq!(rt.state.fields.composer.text, "@Grace Hopper ");
+    }
+
+    #[test]
     fn mention_keys_do_not_send_or_cancel_the_draft() {
         let mut rt = demo();
-        let id = rt.state.app.open.clone().unwrap();
+        let id = ConversationId::Chat("19:demo-launch@thread.v2".into());
+        rt.update(|s, _| s.action(Action::OpenConversation(id.clone())));
+        rt.frame(1. / 60.);
         let count = rt.state.app.conversations[&id].messages.len();
         click(&mut rt, "composer");
         rt.paste("person@example.org");
@@ -858,7 +980,7 @@ mod tests {
                 .fields
                 .composer
                 .text
-                .ends_with("@Ada Lovelace @Alan Turing ")
+                .ends_with("@Ada Lovelace @Grace Hopper ")
         );
         assert!(rt.find("Mentions").is_none());
         assert_eq!(count, rt.state.app.conversations[&id].messages.len());

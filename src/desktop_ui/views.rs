@@ -870,12 +870,12 @@ fn rich(s: &State, t: Theme, m: &Message) -> El {
             if style.underline {
                 range = range.underline(t.fg);
             }
-            if style.mention {
-                range = range.color(t.accent).bold();
-            }
             if let Some(link) = &style.link {
                 range = range.color(t.accent);
                 links.push(rune::Link::new(start..end, link.clone()));
+            }
+            if style.mention {
+                range = t.highlight_mention(range);
             }
             if style != &Default::default() {
                 styles.push(range);
@@ -969,7 +969,7 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
             );
         }
     }
-    let edit = text_input(&s.fields.composer, TextStyle::new(14., 400.))
+    let mut edit = text_input(&s.fields.composer, TextStyle::new(14., 400.))
         .key("composer")
         .label("Message")
         .w_full()
@@ -978,6 +978,16 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
         .caret_color(t.accent)
         .on_edit(|s: &mut State| &mut s.fields.composer)
         .on_submit(|s: &mut State, _| s.send());
+    if let Some(draft) = a.drafts.get(id)
+        && draft.editing.is_none()
+        && !draft.mentions.is_empty()
+    {
+        let spans = crate::html::mention_ranges(&s.fields.composer.text, &draft.mentions)
+            .into_iter()
+            .map(|(range, _)| t.highlight_mention(rune::Span::new(range.start, range.end)))
+            .collect::<Vec<_>>();
+        edit = edit.spans(spans);
+    }
     let bar = row()
         .center_y()
         .gap(3.)

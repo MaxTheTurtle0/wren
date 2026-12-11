@@ -9,7 +9,7 @@ Rust and Rune. No browser engine. Works with Microsoft Teams through Microsoft's
 
 ![Wren in dark mode](docs/screenshots/chats-dark.png)
 
-> **Status: early preview (0.3.5).** The interface, sign-in, Graph integration
+> **Status: early preview (0.3.6).** The interface, sign-in, Graph integration
 > and cache are tested against mocks. The maintainer has also completed the
 > live-account acceptance checks, including real push notifications. See
 > [what works and what was verified](docs/features.md) for the verified scope
@@ -78,7 +78,8 @@ tenants, and most tenants block unverified multi-tenant apps.
    `WREN_TENANT` in the environment.
 3. In most tenants an administrator must approve `Chat.ReadWrite` and
    `Calendars.Read`, which the default consent policy excludes, and
-   `ChannelMessage.Read.All` for channel posts. Open **Settings → Permissions** to check
+   `ChannelMessage.Read.All` for channel posts. Channel mentions separately
+   require `ChannelMember.Read.All`. Open **Settings → Permissions** to check
    the current account and **Request remaining permissions** to enable new
    chats, file sharing, availability and meeting chats together. You can
    also grant each permission on first use. See [permissions](docs/permissions.md).
@@ -90,7 +91,7 @@ APIs serve work and school accounts only.
 
 | Platform | Command |
 |---|---|
-| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.5` |
+| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.6` |
 | Linux | `cargo build --release && packaging/linux/install.sh` (installs to `~/.local`) |
 | Windows | `cargo build --release` (icon and version embedded by `build.rs`) |
 
@@ -116,7 +117,9 @@ On macOS, `⌃⌘F` enters or leaves full screen, including while typing a messa
 
 Type `@` to open a list above the composer. Use ↑ and ↓ to choose a person,
 then Enter or Tab to insert the mention. Escape closes the list and keeps
-your draft. Current chat members appear first.
+your draft. Violet highlights mark mentions in drafts and messages.
+Suggestions come only from the current chat or channel. In a channel,
+choose **Enable channel mentions** to review access to the member list.
 
 The chat list supports All, Unread and Groups, with a text filter inside
 each view.

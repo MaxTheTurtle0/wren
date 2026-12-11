@@ -6,7 +6,7 @@ use serde_json::json;
 use super::types as g;
 use super::{Graph, GraphError, convert, segment};
 use crate::model::{
-    Channel, Chat, ConversationId, Meeting, Message, Presence, Profile, SearchHit, Team,
+    Channel, Chat, ConversationId, Meeting, Member, Message, Presence, Profile, SearchHit, Team,
 };
 
 /// Graph's page size limit for chats and messages.
@@ -366,6 +366,28 @@ impl Graph {
         Ok(channels)
     }
 
+    /// Includes indirect members of shared channels. Follow Graph's next
+    /// links on the authenticated origin, as for chat pages.
+    pub async fn channel_members(
+        &self,
+        team: &str,
+        channel: &str,
+    ) -> Result<Vec<Member>, GraphError> {
+        let mut url = format!(
+            "teams/{}/channels/{}/allMembers",
+            segment(team),
+            segment(channel)
+        );
+        let mut members = Vec::new();
+        loop {
+            let page: g::Page<g::ConversationMember> = self.get(&url).await?;
+            members.extend(page.value.into_iter().filter_map(convert::member));
+            let Some(next) = page.next_link else { break };
+            url = next;
+        }
+        Ok(members)
+    }
+
     /// A channel's newest posts with their replies (ChannelMessage.Read.All,
     /// which needs admin consent).
     pub async fn channel_messages(
@@ -697,6 +719,36 @@ mod tests {
             testing::session("at", &server.uri()).await,
             &server.uri(),
         )
+    }
+
+    #[tokio::test]
+    async fn channel_members_use_the_exact_channel_and_follow_pages() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/teams/eng/channels/19:private@thread/allMembers"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "value": [{"userId":"a","displayName":"Ada"}, {"id":"membership-only"}],
+                "@odata.nextLink": format!("{}/next", server.uri())
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/next"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "value": [{"userId":"g","displayName":"Grace", "email":"grace@example.com"}]
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let people = graph(&server)
+            .await
+            .channel_members("eng", "19:private@thread")
+            .await
+            .unwrap();
+        assert_eq!(people.len(), 2);
+        assert_eq!(people[0].user_id, "a");
+        assert_eq!(people[1].email.as_deref(), Some("grace@example.com"));
     }
 
     #[tokio::test]

@@ -31,6 +31,7 @@ undocumented Teams endpoints.
 | [Chat list][chats] | Maximum page size 50; expanded members are capped at 25 |
 | [Chat messages][messages] | Maximum page size 50; descending creation/modification order, with matching date filters; follow paging links |
 | [Message export][export] | `GET /chats/getAllMessages` is application-only; it is not the delegated notification resource below |
+| [Channel membership](https://learn.microsoft.com/en-us/graph/api/channel-list-allmembers?view=graph-rest-1.0) | `allMembers` lists direct and indirect channel members for @ suggestions. Delegated `ChannelMember.Read.All` requires [administrator approval](https://learn.microsoft.com/en-us/graph/permissions-reference#channelmemberreadall). |
 | [Channel messages][channels] | Wren uses `ChannelMessage.Read.All` for reads, requested incrementally with admin consent |
 | [Presence sessions][presence] | Sessions expire; Wren updates its session only on input and clears it at sign-out or exit |
 | [Calendar events][calendar] | Use `onlineMeeting.joinUrl` for meeting links; Wren requests `Calendars.Read` |

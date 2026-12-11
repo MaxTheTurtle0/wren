@@ -785,6 +785,41 @@ pub fn compose(text: &str) -> String {
     out
 }
 
+/// Resolve picked people to disjoint UTF-8 ranges. Both the draft and the
+/// outgoing Graph payload use the first intact occurrence per person.
+pub(crate) fn mention_ranges<'a>(
+    text: &str,
+    mentions: &'a [crate::model::MentionRef],
+) -> Vec<(std::ops::Range<usize>, &'a crate::model::MentionRef)> {
+    let mut found: Vec<(std::ops::Range<usize>, &crate::model::MentionRef)> = Vec::new();
+    if mentions.is_empty() {
+        return found;
+    }
+    let mut end = 0;
+    for (at, _) in text.match_indices('@') {
+        if at < end || text[..at].ends_with(char::is_alphanumeric) {
+            continue;
+        }
+        let tail = &text[at + 1..];
+        let candidate = mentions
+            .iter()
+            .rev()
+            .filter(|m| {
+                !m.name.is_empty()
+                    && tail
+                        .strip_prefix(&m.name)
+                        .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+            })
+            .filter(|m| !found.iter().any(|(_, prev)| prev.user_id == m.user_id))
+            .max_by_key(|m| m.name.len());
+        if let Some(person) = candidate {
+            end = at + 1 + person.name.len();
+            found.push((at..end, person));
+        }
+    }
+    found
+}
+
 /// Like [`compose`], with `@Name` turned into Teams mentions.
 ///
 /// `mentions` are the people picked in the composer, in order. The first
@@ -795,35 +830,20 @@ pub fn compose_with_mentions(
     text: &str,
     mentions: &[crate::model::MentionRef],
 ) -> (String, Vec<crate::model::MentionRef>) {
-    // Mark each mention with private-use characters that markdown and
-    // escaping leave alone, then swap the marks for <at> tags.
-    let mut marked = text.to_owned();
-    let mut found: Vec<(usize, crate::model::MentionRef)> = Vec::new();
-    for mention in mentions {
-        let needle = format!("@{}", mention.name);
-        if found.iter().any(|(_, m)| m.user_id == mention.user_id) {
-            continue;
-        }
-        let Some(at) = marked.find(&needle) else {
-            continue;
-        };
-        found.push((at, mention.clone()));
-        let token = format!("\u{E000}{}\u{E001}", found.len() - 1);
-        marked.replace_range(at..at + needle.len(), &token);
+    let found = mention_ranges(text, mentions);
+    if found.is_empty() {
+        return (compose(text), Vec::new());
     }
-    // Number mentions by where they appear in the text, as Teams does.
-    let mut order: Vec<usize> = (0..found.len()).collect();
-    order.sort_by_key(|&index| {
-        marked
-            .find(&format!("\u{E000}{index}\u{E001}"))
-            .unwrap_or(usize::MAX)
-    });
+    // Hide names from the markdown parser until after escaping.
+    let mut marked = text.to_owned();
+    for (id, (range, _)) in found.iter().enumerate().rev() {
+        marked.replace_range(range.clone(), &format!("\u{E000}{id}\u{E001}"));
+    }
     let mut html = compose(&marked);
-    let mut used = Vec::new();
-    for (id, &index) in order.iter().enumerate() {
-        let mention = &found[index].1;
+    let mut used = Vec::with_capacity(found.len());
+    for (id, (_, mention)) in found.into_iter().enumerate() {
         html = html.replace(
-            &format!("\u{E000}{index}\u{E001}"),
+            &format!("\u{E000}{id}\u{E001}"),
             &format!("<at id=\"{id}\">{}</at>", escape(&mention.name)),
         );
         used.push(mention.clone());
@@ -1089,6 +1109,30 @@ mod tests {
             parse(&compose(text)).to_plain(),
             "Hello team\n• first\n• second"
         );
+    }
+
+    #[test]
+    fn highlighted_mentions_match_the_outgoing_tags_after_edits() {
+        let people = ["Zoë", "Zoë Müller"].map(|name| crate::model::MentionRef {
+            user_id: name.into(),
+            name: name.into(),
+        });
+        let text = "🙂 a@Zoë.org and @Zoëx, then @Zoë Müller and @Zoë.";
+        let ranges = mention_ranges(text, &people);
+        assert_eq!(
+            ranges
+                .iter()
+                .map(|(r, _)| &text[r.clone()])
+                .collect::<Vec<_>>(),
+            ["@Zoë Müller", "@Zoë"]
+        );
+        let (html, sent) = compose_with_mentions(text, &people);
+        assert_eq!(sent, [people[1].clone(), people[0].clone()]);
+        assert_eq!(
+            html,
+            r#"<p>🙂 a@Zoë.org and @Zoëx, then <at id="0">Zoë Müller</at> and <at id="1">Zoë</at>.</p>"#
+        );
+        assert!(mention_ranges("@Zo", &people).is_empty());
     }
 
     #[test]

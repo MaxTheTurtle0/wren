@@ -1,6 +1,6 @@
 # Feature support
 
-Wren 0.3.5 uses Rune throughout. The Graph capabilities below carry forward
+Wren 0.3.6 uses Rune throughout. The Graph capabilities below carry forward
 from 0.2. Earlier live acceptance results describe the build tested at the
 time. The Rune client supports Dark, Light and System. It uses fitted image
 previews and a standalone performance probe. The previous named palettes,
@@ -31,7 +31,7 @@ previews and a standalone performance probe. The previous named palettes,
 | File attachments: view | Works | Shown as file chips that open in the browser |
 | File attachments: send | Works | Attach button, up to 1 GiB per file. Uploaded to your OneDrive folder `Microsoft Teams Chat Files` (resumable upload above 4 MiB), shared read-only with the chat's members (an organisation-wide view link in channels), and sent as a `reference` attachment. Files.ReadWrite, requested on first use |
 | Paste images into the composer | Works | Select Preview image to see the attachment before sending. Inline PNG hosted-content sends, just under 3 MiB combined per message; no Files.ReadWrite needed |
-| @mentions in the composer | Works | Type `@` for up to five local matches, with chat participants first. Click a name or use ↑ and ↓ followed by Tab or Enter. Escape dismisses the menu. Sent as `<at>` tags with a `mentions` array, so people are notified as in Teams |
+| @mentions in the composer | Works | Type `@` for up to five people from this chat or channel. Violet highlights mark mentions in drafts and messages. Chats use their participant list. Channels use `allMembers` with optional administrator approval, including for shared channels. Click a name or use ↑ and ↓ followed by Tab or Enter. Escape dismisses the menu. Sent as `<at>` tags with a `mentions` array, so people are notified as in Teams |
 | Adaptive Cards | Not yet | Shown as a placeholder with a hint to open in Teams |
 | Local message search | Works | SQLite FTS5 over everything cached, instant |
 | Microsoft Search (server-side) | Works | Merged into ⌘K results for queries of 3+ characters |

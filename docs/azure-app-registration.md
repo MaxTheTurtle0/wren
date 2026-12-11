@@ -54,7 +54,7 @@ permissions**, add:
 | Permission | Why | Admin consent |
 |---|---|---|
 | `User.Read` | Your profile | No |
-| `User.ReadBasic.All` | Names and photos of people in your chats; finding people for new chats and mentions | No |
+| `User.ReadBasic.All` | Names and photos of people in your chats; finding people for new chats | No |
 | `Chat.ReadWrite` | List chats, read messages, edit, delete, mark read | Not by flag, but excluded from the default user-consent policy |
 | `ChatMessage.Send` | Send messages, quote replies, reactions | No |
 | `Team.ReadBasic.All` | The teams you belong to | No |
@@ -67,6 +67,7 @@ permissions**, add:
 | `Presence.ReadWrite` *(optional)* | Setting your availability and status message | No |
 | `OnlineMeetings.Read` *(optional)* | Finding a meeting's chat to show beside the call | No |
 | `ChannelMessage.Read.All` *(optional)* | Reading channel posts | **Yes** |
+| `ChannelMember.Read.All` *(optional)* | Showing mention suggestions from the current channel | **Yes** |
 
 `openid`, `profile` and `offline_access` are added automatically during
 sign-in. Wren requests optional permissions on first use. A signed-in
@@ -139,7 +140,8 @@ GRAPH=00000003-0000-0000-c000-000000000000
 for scope in User.Read User.ReadBasic.All Chat.ReadWrite ChatMessage.Send \
              Team.ReadBasic.All Channel.ReadBasic.All ChannelMessage.Send \
              Presence.Read.All Calendars.Read Chat.Create Files.ReadWrite \
-             Presence.ReadWrite OnlineMeetings.Read ChannelMessage.Read.All; do
+             Presence.ReadWrite OnlineMeetings.Read ChannelMessage.Read.All \
+             ChannelMember.Read.All; do
   id=$(az ad sp show --id $GRAPH --query "oauth2PermissionScopes[?value=='$scope'].id" -o tsv)
   az ad app permission add --id $APP --api $GRAPH --api-permissions "$id=Scope"
 done

@@ -4,14 +4,14 @@ Wren uses **delegated** Microsoft Graph permissions only. It acts as the
 signed-in person, and can never see more than that person can in Teams.
 By default Wren requests feature-specific permissions on first use.
 Wren explains why it needs the permission, then opens Microsoft’s consent page.
-`ChannelMessage.Read.All`, the one that needs admin consent, is requested when
-someone opens a channel.
+Channel posts and channel mentions have separate administrator permissions.
+Chat mentions use the participants Wren already receives with each chat.
 
 **Settings → Permissions** shows the optional permissions reported by
 Microsoft for the active account. **Request remaining permissions** asks for
 missing access to new chats, file sharing, availability and meeting chats
 together. Wren includes earlier grants in the request so they stay available.
-Channel access has a separate **Admin approval** action. Organisation policy
+Each channel permission has its own **Admin approval** action. Organisation policy
 can also require an administrator for individually consentable permissions.
 
 On macOS, sign-in opens the default HTTPS browser unless a dedicated call
@@ -29,7 +29,7 @@ It does not request `Files.ReadWrite` or create a OneDrive sharing link.
 |---|---|---|---|
 | `openid`, `profile`, `offline_access` | At sign-in | Token endpoint (identity, refresh token) | No |
 | `User.Read` | At sign-in | `GET /me` | No |
-| `User.ReadBasic.All` | At sign-in | `GET /users/{id}/photos/96x96/$value`, `GET /users?$search=…` (people search for new chats and channel mentions) | No |
+| `User.ReadBasic.All` | At sign-in | `GET /users/{id}/photos/96x96/$value`, `GET /users?$search=…` (people search for new chats) | No |
 | `Chat.ReadWrite` | At sign-in | `GET /me/chats`, `GET /chats/{id}/messages`, `PATCH …/messages/{id}`, `POST /users/{id}/chats/{id}/messages/{id}/softDelete`, `POST /chats/{id}/markChatReadForUser`, `POST /search/query`, `POST /subscriptions` on `/users/{id}/chats/getAllMessages` (push relay only) | Excluded from the default user-consent policy |
 | `ChatMessage.Send` | At sign-in | `POST /chats/{id}/messages`, `POST …/replyWithQuote`, `setReaction`, `unsetReaction` | No |
 | `Team.ReadBasic.All` | At sign-in | `GET /me/joinedTeams` | No |
@@ -42,6 +42,12 @@ It does not request `Files.ReadWrite` or create a OneDrive sharing link.
 | `Presence.ReadWrite` | First status change, or the presence session | `POST /users/{id}/presence/setUserPreferredPresence`, `clearUserPreferredPresence`, `setStatusMessage`, `setPresence`, `clearPresence` | No |
 | `OnlineMeetings.Read` | First "Meeting chat" during a call | `GET /me/onlineMeetings?$filter=JoinWebUrl eq '…'` (finds a meeting's chat from its join link) | No |
 | `ChannelMessage.Read.All` | First channel opened | `GET /teams/{id}/channels/{id}/messages`, `…/replies` | **Yes** |
+| `ChannelMember.Read.All` | Enable channel mentions | [`GET /teams/{id}/channels/{id}/allMembers`](https://learn.microsoft.com/en-us/graph/api/channel-list-allmembers?view=graph-rest-1.0) | **Yes** |
+
+When you type `@` in a channel, **Enable channel mentions** lets you review
+this permission. Once granted, Wren fetches members of that channel on
+demand and filters names locally while you type. The list stays in memory
+with the conversation. Wren never fills gaps with people from other chats.
 
 ## Not requested
 

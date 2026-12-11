@@ -15,6 +15,8 @@ const STATUSES: [Availability; 6] = [
 pub(super) struct Mentions {
     token: Option<(usize, String)>,
     people: Vec<Member>,
+    dismissed: bool,
+    needs_access: bool,
     active: usize,
 }
 
@@ -40,35 +42,48 @@ fn token(edit: &TextEdit) -> Option<(usize, &str)> {
 }
 
 impl Mentions {
-    // Don't scan the local directory on paints, scrolls or arrow-key presses.
-    pub(super) fn update(&mut self, edit: &TextEdit, app: &App) -> bool {
+    pub(super) fn update(
+        &mut self,
+        edit: &TextEdit,
+        app: &mut App,
+        notified: bool,
+        focused: bool,
+    ) -> bool {
         let Some((at, q)) = token(edit) else {
-            let visible = !self.people.is_empty();
+            let visible = !self.people.is_empty() || self.needs_access;
             if self.token.is_some() {
                 *self = Self::default();
             }
             return visible;
         };
-        if self
+        let same_token = self
             .token
             .as_ref()
-            .is_some_and(|(start, old)| *start == at && old == q)
-        {
+            .is_some_and(|(start, old)| *start == at && old == q);
+        if same_token && (self.dismissed || !notified) {
             return false;
         }
         let Some(id) = &app.open else { return false };
-        self.token = Some((at, q.to_owned()));
-        self.active = 0;
+        if app.drafts.get(id).is_some_and(|d| d.editing.is_some()) {
+            return false;
+        }
+        let opening = self.token.as_ref().is_none_or(|(start, _)| *start != at);
+        if !same_token {
+            self.token = Some((at, q.to_owned()));
+            self.active = 0;
+            self.dismissed = false;
+        }
+        self.needs_access = id.is_channel() && !app.has_scope(crate::auth::CHANNEL_MEMBERS_SCOPE);
         self.people.clear();
+        if self.needs_access {
+            return true;
+        }
         let needle = q.to_lowercase();
-        let members = id
-            .chat_id()
-            .and_then(|id| app.chat(id))
-            .into_iter()
-            .flat_map(|c| &c.members);
-        for m in members.chain(app.chats.iter().flat_map(|c| &c.members)) {
-            if m.user_id != app.me()
-                && !m.display_name.is_empty()
+        let me = app.me();
+        for m in app.mention_members(id) {
+            if m.user_id != me
+                && !m.user_id.is_empty()
+                && !m.display_name.trim().is_empty()
                 && !self.people.iter().any(|other| other.user_id == m.user_id)
                 && (needle.is_empty() || m.display_name.to_lowercase().contains(&needle))
             {
@@ -78,12 +93,18 @@ impl Mentions {
                 }
             }
         }
+        self.active = self.active.min(self.people.len().saturating_sub(1));
+        if opening && focused && id.is_channel() && app.overlay.is_none() {
+            app.load_channel_members();
+        }
         true
     }
 
     pub(super) fn dismiss(&mut self) {
         // Keep the dismissed token so a repaint doesn't reopen the menu.
         self.people.clear();
+        self.dismissed = true;
+        self.needs_access = false;
     }
 }
 
@@ -95,6 +116,15 @@ impl State {
         let Some(m) = self.mentions.people.get(index) else {
             return;
         };
+        if !self
+            .app
+            .mention_members(&id)
+            .iter()
+            .any(|current| current.user_id == m.user_id)
+        {
+            self.mentions.dismiss();
+            return;
+        }
         let edit = &mut self.fields.composer;
         let Some((start, _)) = token(edit) else {
             return;
@@ -129,6 +159,10 @@ impl State {
         let mods = event.mods;
         if mods.cmd || mods.ctrl || mods.alt || mods.shift {
             return false;
+        }
+        if self.mentions.needs_access && event.key == Key::Escape && self.app.overlay.is_none() {
+            self.mentions.dismiss();
+            return true;
         }
         let status = self.status_choice.is_some();
         let (active, count) = if let Some(i) = self.status_choice {
@@ -208,10 +242,26 @@ fn option(t: Theme, active: bool) -> El {
 
 pub(super) fn mentions(s: &State, t: Theme, width: f32) -> Option<El> {
     let choices = &s.mentions;
-    if choices.people.is_empty() || s.app.overlay.is_some() || !s.app.shows_workspace() {
+    if (choices.people.is_empty() && !choices.needs_access)
+        || s.app.overlay.is_some()
+        || !s.app.shows_workspace()
+    {
         return None;
     }
     let mut rows = col().w_full();
+    if choices.needs_access {
+        rows = rows.child(
+            t.control("Enable channel mentions")
+                .key("enable-channel-mentions")
+                .gap(8.)
+                .child(glyph(&LOCK, 15., t.muted))
+                .child(line("Enable channel mentions", 13., 500., t.fg))
+                .on_press(|s: &mut State| {
+                    s.mentions.dismiss();
+                    s.app.load_channel_members();
+                }),
+        );
+    }
     for (i, person) in choices.people.iter().enumerate() {
         let active = choices.active == i;
         let name = &person.display_name;

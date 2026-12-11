@@ -566,7 +566,11 @@ pub fn populate(app: &mut App) {
             m.replies = replies;
         }
         b.text("u-hedy", now - 40 * MINUTE, "Calling: Graph can't place calls as a user, so Wren opens Teams through the documented deep links. Details in docs/calling.md.");
-        conversations.push(b.finish());
+        let (id, mut conversation) = b.finish();
+        conversation.channel_members = [ME, "u-ada", "u-grace", "u-hedy", "u-margaret"]
+            .map(member)
+            .into();
+        conversations.push((id, conversation));
     }
     {
         let mut b = Builder::new(ConversationId::Channel {

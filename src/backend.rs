@@ -207,6 +207,10 @@ pub enum Event {
         team: Option<String>,
         channels: Vec<Channel>,
     },
+    ChannelMembers {
+        conversation: ConversationId,
+        members: Vec<Member>,
+    },
     Messages {
         conversation: ConversationId,
         messages: Vec<Message>,

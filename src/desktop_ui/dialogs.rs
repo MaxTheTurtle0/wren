@@ -401,7 +401,7 @@ fn settings(s: &State, t: Theme, width: f32) -> El {
         Page::Permissions => {
             let missing = auth::OPTIONAL_SCOPES
                 .iter()
-                .filter(|&&v| v != auth::CHANNEL_READ_SCOPE && !a.has_scope(v))
+                .filter(|&&v| !auth::needs_admin(v) && !a.has_scope(v))
                 .count();
             list = list.child(label_text(
                 if a.demo {
@@ -414,10 +414,12 @@ fn settings(s: &State, t: Theme, width: f32) -> El {
                 t.fg,
             ));
             if missing > 0 {
-                let help = if a.has_scope(auth::CHANNEL_READ_SCOPE) {
+                let help = if a.has_scope(auth::CHANNEL_READ_SCOPE)
+                    && a.has_scope(auth::CHANNEL_MEMBERS_SCOPE)
+                {
                     "Request the remaining permissions in one sign-in. If you already asked your administrator, wait for approval before trying again."
                 } else {
-                    "Request the remaining permissions in one sign-in. Channel messages need separate administrator approval."
+                    "Request the remaining permissions in one sign-in. Channel permissions need separate administrator approval."
                 };
                 list = list.child(label_text(help, 13., 400., t.muted)).child(
                     row().child(
@@ -433,6 +435,7 @@ fn settings(s: &State, t: Theme, width: f32) -> El {
                     auth::FILES_SCOPE => "File sharing",
                     auth::ONLINE_MEETINGS_SCOPE => "Meeting chats",
                     auth::PRESENCE_WRITE_SCOPE => "Availability and status",
+                    auth::CHANNEL_MEMBERS_SCOPE => "Channel mentions",
                     _ => "Channel messages",
                 };
                 list = list
@@ -465,7 +468,7 @@ fn settings(s: &State, t: Theme, width: f32) -> El {
                                     .px(8.)
                                     .fill(t.active)
                                     .child(line(
-                                        if scope == auth::CHANNEL_READ_SCOPE {
+                                        if auth::needs_admin(scope) {
                                             "Admin approval"
                                         } else {
                                             "Request"
