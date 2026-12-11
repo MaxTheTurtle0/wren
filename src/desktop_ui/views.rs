@@ -911,6 +911,7 @@ fn rich(s: &State, t: Theme, m: &Message) -> El {
 fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -> El {
     let a = &s.app;
     let mut box_ui = col()
+        .key("composer-box")
         .fill(t.field)
         .border(1., t.line)
         .radius(14.)
@@ -1000,7 +1001,14 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
                 .w(32.)
                 .child(glyph(&AT_SIGN, 17., t.muted))
                 .on_press(|s: &mut State, tx: &mut Tx| {
-                    s.fields.composer.insert("@");
+                    let edit = &mut s.fields.composer;
+                    let before = &edit.text[..edit.anchor.min(edit.focus)];
+                    edit.insert(if before.ends_with(char::is_alphanumeric) {
+                        " @"
+                    } else {
+                        "@"
+                    });
+                    s.emoji = false;
                     tx.focus("composer", false);
                 }),
         )
@@ -1039,41 +1047,6 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
                     tx.focus("composer", false);
                 })
         })));
-    }
-    if let Some((_, q)) = s.fields.composer.text.rsplit_once('@')
-        && q.len() < 30
-        && !q.contains(char::is_whitespace)
-    {
-        let q = q.to_lowercase();
-        for m in a
-            .directory()
-            .into_iter()
-            .filter(|m| m.display_name.to_lowercase().contains(&q))
-            .take(4)
-        {
-            box_ui = box_ui.child(
-                t.control(&m.display_name)
-                    .child(line(&m.display_name, 13., 500., t.fg))
-                    .on_press(move |s: &mut State, tx: &mut Tx| {
-                        if let Some(id) = s.app.open.clone()
-                            && let Some((prefix, _)) = s.fields.composer.text.rsplit_once('@')
-                        {
-                            s.fields.composer =
-                                TextEdit::new(format!("{prefix}@{} ", m.display_name));
-                            s.app
-                                .drafts
-                                .entry(id)
-                                .or_default()
-                                .mentions
-                                .push(MentionRef {
-                                    user_id: m.user_id.clone(),
-                                    name: m.display_name.clone(),
-                                });
-                            tx.focus("composer", false);
-                        }
-                    }),
-            );
-        }
     }
     col()
         .px(20.)

@@ -86,7 +86,7 @@ pub(super) fn signin(s: &State, t: Theme) -> El {
 }
 pub(super) fn overlay(s: &State, t: Theme, overlay: &Overlay, width: f32, height: f32) -> El {
     let (title, body) = match overlay {
-        Overlay::Settings => ("Settings", settings(s, t)),
+        Overlay::Settings => ("Settings", settings(s, t, width)),
         Overlay::Switcher => ("Search messages", search(s, t, false)),
         Overlay::NewChat => ("New chat", search(s, t, true)),
         Overlay::StatusMessage => (
@@ -203,11 +203,21 @@ pub(super) fn overlay(s: &State, t: Theme, overlay: &Overlay, width: f32, height
     if big {
         card = card.h((height - 40.).min(600.));
     }
+    card = card.child(body);
+    if let Some(menu) = pickers::status_menu(s, t) {
+        card = card
+            .child(
+                el().anchored_backdrop("availability")
+                    .size(width, height)
+                    .on_press(|s: &mut State| s.status_choice = None),
+            )
+            .child(menu);
+    }
     el().absolute(0., 0.)
         .size(width, height)
         .center()
         .fill(Color::BLACK.alpha(0.65))
-        .child(card.child(body))
+        .child(card)
 }
 fn qr(url: &str) -> El {
     let Ok(code) = qrcodegen::QrCode::encode_text(url, qrcodegen::QrCodeEcc::Medium) else {
@@ -358,7 +368,7 @@ fn search(s: &State, t: Theme, new: bool) -> El {
     }
     panel.child(list)
 }
-fn settings(s: &State, t: Theme) -> El {
+fn settings(s: &State, t: Theme, width: f32) -> El {
     let mut tabs = row().gap(3.);
     for (page, name) in [
         (Page::Account, "Account"),
@@ -368,15 +378,25 @@ fn settings(s: &State, t: Theme) -> El {
     ] {
         tabs = tabs.child(
             t.control(name)
-                .key(name)
-                .px(9.)
+                .key(format!("settings-{name}"))
+                .px(if width < 440. { 4. } else { 9. })
                 .fill(if page == s.page { t.active } else { t.field })
                 .child(line(name, 12., 500., t.fg))
-                .on_press(move |s: &mut State| s.page = page),
+                .on_press(move |s: &mut State| {
+                    s.page = page;
+                    s.status_choice = None;
+                    s.confirm = None;
+                }),
         );
     }
     let a = &s.app;
-    let mut list = scroller("preferences").gap(12.);
+    let mut list = scroller(match s.page {
+        Page::Account => "account-options",
+        Page::Permissions => "permission-options",
+        Page::Preferences => "preferences",
+        Page::Calls => "call-options",
+    })
+    .gap(12.);
     match s.page {
         Page::Permissions => {
             let missing = auth::OPTIONAL_SCOPES
@@ -507,36 +527,46 @@ fn settings(s: &State, t: Theme) -> El {
             }
             list = list
                 .child(
-                    row()
-                        .child(t.button("Add account", Action::AddAccount))
-                        .child(t.button("Set status message", Action::OpenStatusMessage)),
+                    row().child(
+                        t.button("Add account", Action::AddAccount)
+                            .border(1., t.line),
+                    ),
                 )
                 .child(divider(t))
-                .child(line("Availability", 14., 600., t.fg));
-            for v in [
-                Availability::Available,
-                Availability::Busy,
-                Availability::DoNotDisturb,
-                Availability::BeRightBack,
-                Availability::Away,
-                Availability::Offline,
-            ] {
-                list = list.child(t.button(v.label(), Action::SetAvailability(Some(v))));
-            }
-            list = list
-                .child(t.button("Reset status", Action::SetAvailability(None)))
+                .child(pickers::availability(s, t))
+                .child(
+                    row()
+                        .center_y()
+                        .gap(10.)
+                        .child(line("Status message", 13., 500., t.fg).grow(1.))
+                        .child(
+                            t.button("Set message", Action::OpenStatusMessage)
+                                .border(1., t.line),
+                        ),
+                )
                 .child(divider(t));
-            if a.demo {
-                list = list.child(t.button("Leave demo", Action::LeaveDemo));
+            let (label, action) = if a.demo {
+                ("Leave demo", Some(Action::LeaveDemo))
             } else if s.confirm.as_deref() == Some("sign-out") {
-                list = list.child(t.button("Sign out and clear local cache", Action::SignOut));
+                ("Sign out and clear local cache", Some(Action::SignOut))
             } else {
-                list = list.child(
-                    t.control("Sign out")
-                        .child(line("Sign out", 13., 500., t.fg))
-                        .on_press(|s: &mut State| s.confirm = Some("sign-out".into())),
-                );
-            }
+                ("Sign out", None)
+            };
+            list = list.child(
+                row().child(
+                    t.control(label)
+                        .px(8.)
+                        .child(glyph(&LOG_OUT, 15., t.muted))
+                        .child(line(label, 13., 500., t.fg))
+                        .on_press(move |s: &mut State| {
+                            if let Some(action) = &action {
+                                s.action(action.clone())
+                            } else {
+                                s.confirm = Some("sign-out".into())
+                            }
+                        }),
+                ),
+            );
         }
         Page::Preferences => {
             let prefs = &a.settings;
@@ -636,40 +666,104 @@ fn settings(s: &State, t: Theme) -> El {
         }
         Page::Calls => {
             let prefs = &a.settings.calls;
-            list = list.child(label_text("Open calls in", 14., 600., t.fg));
-            for kind in crate::calling::CallsOpenIn::ALL {
-                let mut next = prefs.clone();
-                next.open_in = kind;
-                list = list.child(t.button(kind.label(), Action::SetCallSettings(next)).fill(
-                    if prefs.open_in == kind {
-                        t.active
-                    } else {
-                        t.field
-                    },
-                ));
+            use crate::calling::CallsOpenIn;
+            let mut options = col()
+                .role("radiogroup")
+                .label("Open calls in")
+                .padding(4.)
+                .radius(11.)
+                .border(1., t.line)
+                .gap(2.);
+            for kind in CallsOpenIn::ALL {
+                let (name, detail, key) = match kind {
+                    CallsOpenIn::AppWindow => (
+                        "Dedicated window",
+                        "Teams on the web in Edge or Chrome",
+                        "calls-window",
+                    ),
+                    CallsOpenIn::Browser => (
+                        "Default browser",
+                        "Teams on the web in a browser tab",
+                        "calls-browser",
+                    ),
+                    CallsOpenIn::TeamsApp => (
+                        "Microsoft Teams",
+                        "Open the installed desktop app",
+                        "calls-app",
+                    ),
+                };
+                let selected = prefs.open_in == kind;
+                let radio = el()
+                    .size(16., 16.)
+                    .radius(8.)
+                    .center()
+                    .border(1.5, if selected { t.accent } else { t.muted })
+                    .children(selected.then(|| el().size(8., 8.).radius(4.).fill(t.accent)));
+                options = options.child(
+                    row()
+                        .key(key)
+                        .role("radio")
+                        .label(name)
+                        .checked(selected)
+                        .focusable(true)
+                        .center_y()
+                        .gap(12.)
+                        .px(12.)
+                        .py(10.)
+                        .radius(8.)
+                        .fill(if selected { t.active } else { t.field })
+                        .hover_fill(if selected { t.active } else { t.hover })
+                        .child(radio)
+                        .child(
+                            col()
+                                .w(0.)
+                                .grow(1.)
+                                .gap(3.)
+                                .child(line(name, 14., 500., t.fg))
+                                .child(label_text(detail, 12., 400., t.muted)),
+                        )
+                        .on_press(move |s: &mut State| {
+                            let mut calls = s.app.settings.calls.clone();
+                            calls.open_in = kind;
+                            s.action(Action::SetCallSettings(calls));
+                        }),
+                );
             }
             let mut dock = prefs.clone();
             dock.dock = !prefs.dock;
-            list = list.child(t.button(
-                if prefs.dock {
-                    "Dock beside calls · On"
-                } else {
-                    "Dock beside calls · Off"
-                },
-                Action::SetCallSettings(dock),
-            ));
             let mut profiles = prefs.clone();
             profiles.profile_per_account = !profiles.profile_per_account;
             list = list
-                .child(t.button(
-                    if prefs.profile_per_account {
-                        "Use a shared browser profile"
-                    } else {
-                        "Use a separate profile per account"
-                    },
-                    Action::SetCallSettings(profiles),
-                ))
-                .child(t.button("Open Teams on the web", Action::PrepareTeamsWeb));
+                .child(line("Open calls in", 14., 600., t.fg))
+                .child(options)
+                .child(
+                    switch(
+                        t,
+                        "Dock Wren beside calls",
+                        prefs.dock,
+                        Action::SetCallSettings(dock),
+                    )
+                    .key("dock-calls"),
+                )
+                .child(
+                    switch(
+                        t,
+                        "Separate browser profile per account",
+                        prefs.profile_per_account,
+                        Action::SetCallSettings(profiles),
+                    )
+                    .key("call-profiles"),
+                )
+                .child(divider(t))
+                .child(
+                    row().child(
+                        t.control("Open Teams on the web")
+                            .px(8.)
+                            .child(line("Open Teams on the web", 13., 500., t.accent))
+                            .child(glyph(&EXTERNAL_LINK, 15., t.accent))
+                            .on_press(|s: &mut State| s.action(Action::PrepareTeamsWeb)),
+                    ),
+                );
         }
     }
     col()
@@ -679,4 +773,33 @@ fn settings(s: &State, t: Theme) -> El {
         .child(tabs)
         .child(divider(t))
         .child(list)
+}
+
+fn switch(t: Theme, label: &'static str, on: bool, action: Action) -> El {
+    let track = row()
+        .size(34., 20.)
+        .center_y()
+        .radius(10.)
+        .px(3.)
+        .fill(if on { t.accent } else { t.muted.alpha(0.45) })
+        .children(on.then(space))
+        .child(
+            el().size(14., 14.)
+                .radius(7.)
+                .fill(if on { t.on_accent } else { Color::WHITE }),
+        );
+    row()
+        .role("switch")
+        .label(label)
+        .checked(on)
+        .focusable(true)
+        .center_y()
+        .gap(12.)
+        .px(6.)
+        .py(5.)
+        .radius(6.)
+        .hover_fill(t.hover)
+        .child(label_text(label, 13., 500., t.fg).w(0.).grow(1.))
+        .child(track)
+        .on_press(move |s: &mut State| s.action(action.clone()))
 }

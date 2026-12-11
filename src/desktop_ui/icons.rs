@@ -49,3 +49,12 @@ pub static SMILE: Icon = Icon::svg("smile", include_str!("../../assets/icons/smi
 pub static AT_SIGN: Icon = Icon::svg("at-sign", include_str!("../../assets/icons/at-sign.svg"));
 pub static IMAGE: Icon = Icon::svg("image", include_str!("../../assets/icons/image.svg"));
 pub static DOWNLOAD: Icon = Icon::svg("download", include_str!("../../assets/icons/download.svg"));
+pub static CHEVRON_DOWN: Icon = Icon::svg(
+    "chevron-down",
+    include_str!("../../assets/icons/chevron-down.svg"),
+);
+pub static LOG_OUT: Icon = Icon::svg("log-out", include_str!("../../assets/icons/log-out.svg"));
+pub static EXTERNAL_LINK: Icon = Icon::svg(
+    "external-link",
+    include_str!("../../assets/icons/external-link.svg"),
+);

@@ -40,7 +40,7 @@ struct Cli {
     #[arg(long, value_name = "WxH")]
     size: Option<String>,
     /// Demo view: `chats`, `channel`, `calendar`, `calls`, `signin`,
-    /// `settings`, `switcher`, `shortcuts`, plus `light` or `dark`, joined
+    /// `settings`, `availability`, `call-settings`, `mentions`, `switcher`, `shortcuts`, plus `light` or `dark`, joined
     /// with commas.
     #[arg(long)]
     page: Option<String>,
@@ -141,6 +141,11 @@ fn main() -> anyhow::Result<()> {
         .unwrap_or((1240., 800.));
 
     let mut state = State::new(app);
+    for page in cli.page.as_deref().unwrap_or("").split(',') {
+        if matches!(page, "call-settings" | "availability") {
+            state.demo_settings(page == "call-settings");
+        }
+    }
     if cli.permissions {
         state.permissions();
     }
@@ -261,6 +266,11 @@ fn apply_page(app: &mut App, page: &str) {
                     .collect();
                 app.new_chat.query = "ra".into();
                 app.actions.push(Action::SearchPeople("ra".into()));
+            }
+            "mentions" => {
+                if let Some(id) = app.open.clone() {
+                    app.drafts.entry(id).or_default().text = "Hi @".into();
+                }
             }
             "mention" => {
                 let launch = ConversationId::Chat("19:demo-launch@thread.v2".into());

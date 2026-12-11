@@ -18,6 +18,7 @@ use std::{
     time::Duration,
 };
 mod dialogs;
+mod pickers;
 mod views;
 pub mod images {
     use super::*;
@@ -104,6 +105,8 @@ pub struct State {
     dirty: bool,
     revision: u64,
     emoji: bool,
+    mentions: pickers::Mentions,
+    status_choice: Option<usize>,
     sidebar_hidden: bool,
     compact: bool,
     compact_list: bool,
@@ -126,6 +129,8 @@ impl State {
             dirty: true,
             revision: 0,
             emoji: false,
+            mentions: Default::default(),
+            status_choice: None,
             sidebar_hidden: false,
             compact: false,
             compact_list: false,
@@ -138,6 +143,13 @@ impl State {
         s.fields.relay = TextEdit::new(&s.app.form_relay);
         s.restore();
         s
+    }
+    pub fn demo_settings(&mut self, calls: bool) {
+        self.page = if calls { Page::Calls } else { Page::Account };
+        self.app.overlay = Some(Overlay::Settings);
+        if !calls {
+            self.status_choice = Some(0);
+        }
     }
     pub fn permissions(&mut self) {
         self.page = Page::Permissions;
@@ -178,6 +190,7 @@ impl State {
         self.app.window_event(focused, false, &self.ctx);
     }
     fn restore(&mut self) {
+        self.mentions = Default::default();
         self.compact_list = false;
         let a = &self.app;
         self.fields.composer = TextEdit::new(
@@ -219,6 +232,8 @@ impl State {
         }
     }
     fn action(&mut self, a: Action) {
+        self.status_choice = None;
+        self.mentions.dismiss();
         self.save_draft();
         self.app.window_event(true, true, &self.ctx);
         let before = (self.app.active, self.app.open.clone(), self.app.demo);
@@ -369,12 +384,15 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         s.revision = s.revision.wrapping_add(1);
         s.index();
     }
-    dirty
+    s.mentions.update(&s.fields.composer, &s.app) || dirty
 }
 /// Window shortcuts take precedence over a focused field's editing commands.
 pub fn window_shortcut(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     #[cfg(target_os = "macos")]
     if full_screen_shortcut(event, tx) {
+        return true;
+    }
+    if s.picker_key(event, tx) {
         return true;
     }
     let m = event.mods;
@@ -710,6 +728,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         dialogs::signin(s, t)
     };
     let mut root = col().key("wren").w_full().h_full().fill(t.bg).child(main);
+    root = root.children(pickers::mentions(s, t, width));
     if let Some(overlay) = &a.overlay
         && (a.is_signed_in() || !matches!(overlay, Overlay::Settings))
     {
@@ -779,6 +798,113 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1. / 60.);
     }
+    fn picker_keypress(rt: &mut Runtime<State>, key: Key) {
+        let event = KeyEvent {
+            key,
+            mods: Default::default(),
+        };
+        rt.update(|s, tx| assert!(window_shortcut(s, &event, tx)));
+        rt.frame(1. / 60.);
+    }
+
+    #[test]
+    fn mentions_float_above_the_composer_and_keep_the_rest_of_a_draft() {
+        let mut rt = demo();
+        click(&mut rt, "composer");
+        rt.paste("🙂 Hi @Ad see you");
+        rt.frame(1. / 60.);
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        assert!(rt.find("Mentions").is_none());
+        let before = rt.presented("composer-box").unwrap().0;
+        rt.update(|s, _| s.fields.composer.set_caret("🙂 Hi @Ad".len()));
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        let menu = rt.presented("Mentions").unwrap().0;
+        assert!(menu[1] + menu[3] <= before[1]);
+        assert_eq!(before, rt.presented("composer-box").unwrap().0);
+        click(&mut rt, "mention-0");
+        assert_eq!(rt.state.fields.composer.text, "🙂 Hi @Ada Lovelace see you");
+        let app = &rt.state.app;
+        let draft = &app.drafts[app.open.as_ref().unwrap()];
+        assert_eq!(draft.mentions[0].user_id, "u-ada");
+        assert!(rt.find("Mentions").is_none());
+    }
+
+    #[test]
+    fn mention_keys_do_not_send_or_cancel_the_draft() {
+        let mut rt = demo();
+        let id = rt.state.app.open.clone().unwrap();
+        let count = rt.state.app.conversations[&id].messages.len();
+        click(&mut rt, "composer");
+        rt.paste("person@example.org");
+        rt.frame(1. / 60.);
+        assert!(rt.find("Mentions").is_none());
+        rt.paste(" @");
+        rt.frame(1. / 60.);
+        picker_keypress(&mut rt, Key::Escape);
+        assert!(rt.find("Mentions").is_none());
+        assert_eq!(rt.state.fields.composer.text, "person@example.org @");
+        rt.paste("Ad");
+        rt.frame(1. / 60.);
+        picker_keypress(&mut rt, Key::Enter);
+        assert!(rt.state.fields.composer.text.ends_with("@Ada Lovelace "));
+        rt.paste("@");
+        rt.frame(1. / 60.);
+        picker_keypress(&mut rt, Key::Down);
+        picker_keypress(&mut rt, Key::Tab);
+        assert!(
+            rt.state
+                .fields
+                .composer
+                .text
+                .ends_with("@Ada Lovelace @Alan Turing ")
+        );
+        assert!(rt.find("Mentions").is_none());
+        assert_eq!(count, rt.state.app.conversations[&id].messages.len());
+    }
+
+    #[test]
+    fn availability_popup_and_call_options_use_the_existing_actions() {
+        let mut rt = demo();
+        click(&mut rt, "settings");
+        click(&mut rt, "availability");
+        assert!(rt.find("status-1").is_some());
+        picker_keypress(&mut rt, Key::Escape);
+        assert_eq!(rt.state.app.overlay, Some(Overlay::Settings));
+        assert!(rt.find("status-1").is_none());
+        click(&mut rt, "availability");
+        click(&mut rt, "status-1");
+        assert_eq!(
+            rt.state.app.my_presence.as_ref().unwrap().availability,
+            Availability::Busy
+        );
+        assert!(rt.find("status-1").is_none());
+        click(&mut rt, "availability");
+        picker_keypress(&mut rt, Key::Up);
+        picker_keypress(&mut rt, Key::Enter);
+        assert_eq!(
+            rt.state.app.my_presence.as_ref().unwrap().availability,
+            Availability::Available
+        );
+        click(&mut rt, "settings-Calls");
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        click(&mut rt, "calls-browser");
+        assert_eq!(
+            rt.state.app.settings.calls.open_in,
+            crate::calling::CallsOpenIn::Browser
+        );
+        let before = rt.state.app.settings.calls.clone();
+        click(&mut rt, "dock-calls");
+        assert_ne!(before.dock, rt.state.app.settings.calls.dock);
+        click(&mut rt, "call-profiles");
+        let after = &rt.state.app.settings.calls;
+        assert_eq!(before.open_in, after.open_in);
+        assert_ne!(before.dock, after.dock);
+        assert_ne!(before.profile_per_account, after.profile_per_account);
+    }
+
     #[test]
     fn header_tracks_window_controls_and_compact_navigation() {
         let mut rt = demo();
@@ -884,7 +1010,7 @@ mod tests {
         }
         click(&mut rt, "settings");
         assert_eq!(rt.state.app.overlay, Some(Overlay::Settings));
-        click(&mut rt, "Permissions");
+        click(&mut rt, "settings-Permissions");
         assert!(rt.state.page == Page::Permissions);
         assert!(rt.find("grant-remaining").is_none());
         click(&mut rt, "close-dialog");

@@ -1,6 +1,6 @@
 # Feature support
 
-Wren 0.3.4 uses Rune throughout. The Graph capabilities below carry forward
+Wren 0.3.5 uses Rune throughout. The Graph capabilities below carry forward
 from 0.2. Earlier live acceptance results describe the build tested at the
 time. The Rune client supports Dark, Light and System. It uses fitted image
 previews and a standalone performance probe. The previous named palettes,
@@ -21,7 +21,7 @@ previews and a standalone performance probe. The previous named palettes,
 |---|---|---|
 | Chat list (1:1, group, meeting chats), unread state | Works | `GET /me/chats` with members and newest message. All, Unread and Groups filter the list locally and apply to Alt ↑/↓. |
 | Message history with paging | Works | 50 per page; follows Graph paging links, with a timestamp cursor after reopening; cached older pages load first and preserve the visible row |
-| Send messages (rich text from light markdown) | Works | Optimistic, with retry on failure. Enter sends; Shift+Enter adds a line, including while editing or showing mention suggestions. Long drafts scroll inside a bounded editor, keeping history and composer controls visible |
+| Send messages (rich text from light markdown) | Works | Optimistic, with retry on failure. Enter sends when the mention menu is closed. Shift+Enter adds a line, including while editing or showing mention suggestions. Long drafts scroll inside a bounded editor, keeping history and composer controls visible |
 | Quote replies in chats | Works | `replyWithQuote` |
 | Quick reactions | Works | `setReaction` / `unsetReaction`; legacy names mapped to emoji |
 | Edit and delete your messages | Works | Chats: Chat.ReadWrite. Channels: needs ChannelMessage.ReadWrite (admin), hidden otherwise |
@@ -31,7 +31,7 @@ previews and a standalone performance probe. The previous named palettes,
 | File attachments: view | Works | Shown as file chips that open in the browser |
 | File attachments: send | Works | Attach button, up to 1 GiB per file. Uploaded to your OneDrive folder `Microsoft Teams Chat Files` (resumable upload above 4 MiB), shared read-only with the chat's members (an organisation-wide view link in channels), and sent as a `reference` attachment. Files.ReadWrite, requested on first use |
 | Paste images into the composer | Works | Select Preview image to see the attachment before sending. Inline PNG hosted-content sends, just under 3 MiB combined per message; no Files.ReadWrite needed |
-| @mentions in the composer | Works | Type `@` and select a suggestion from the local directory. Sent as `<at>` tags with a `mentions` array, so people are notified as in Teams |
+| @mentions in the composer | Works | Type `@` for up to five local matches, with chat participants first. Click a name or use ↑ and ↓ followed by Tab or Enter. Escape dismisses the menu. Sent as `<at>` tags with a `mentions` array, so people are notified as in Teams |
 | Adaptive Cards | Not yet | Shown as a placeholder with a hint to open in Teams |
 | Local message search | Works | SQLite FTS5 over everything cached, instant |
 | Microsoft Search (server-side) | Works | Merged into ⌘K results for queries of 3+ characters |
@@ -55,7 +55,7 @@ previews and a standalone performance probe. The previous named palettes,
 | Meeting reminders | Works | 5 minutes before, from the cached calendar (no network) |
 | Start audio or video call | Works | Microsoft's call deep link in Teams on the web; Teams asks to confirm |
 | Join by pasted link | Legacy client only | The Rune client opens meetings from the calendar or chat |
-| Where calls open | Works | Default: a chrome-less Edge or Chrome window (`--app`); without either, the default browser. The Teams app only if chosen in Settings. The browser is started with an argument list, never a shell, and only with Teams links ([calling.md](calling.md)) |
+| Where calls open | Works | Default: a chrome-less Edge or Chrome window (`--app`); without either, the default browser. Choose a destination under Settings → Calls. Docking and separate browser profiles have independent switches. The browser is started with an argument list, never a shell, and only with Teams links ([calling.md](calling.md)) |
 | Docking beside the call | Works | Wren becomes a 380-point panel on the right of its frame and asks the browser to open the call on the left; restored when the call ends. Not on Wayland (no window positions) or for windows under 960 points |
 | Call bar and call status | Works | Follows your own presence: on focus, and with the relay through a presence subscription (Presence.Read.All). Ends a minute after presence leaves the call. Shows calls started elsewhere too |
 | Meeting chat beside the call | Works | From the cache by join link; otherwise `GET /me/onlineMeetings?$filter=JoinWebUrl eq '…'` with OnlineMeetings.Read, requested on first use |
@@ -68,7 +68,7 @@ previews and a standalone performance probe. The previous named palettes,
 | Feature | Status | Notes |
 |---|---|---|
 | Presence of people in chats | Works | Presence.Read.All, fetched when a chat opens, at most once a minute per person |
-| Setting your own availability and status message | Works | From the account menu (your name or picture at the bottom of the sidebar): Available, Busy, Do not disturb, Be right back, Appear away, Appear offline, or Reset. `setUserPreferredPresence` with Graph's default expiry, `setStatusMessage`. Presence.ReadWrite, requested on first use. Clearing a message sends empty content, which Microsoft does not document (unverified) |
+| Setting your own availability and status message | Works | Open Settings → Account and choose an option in Availability. The checkmark shows the current status. Reset status clears the override. `setUserPreferredPresence` with Graph's default expiry, `setStatusMessage`. Presence.ReadWrite, requested on first use. Clearing a message sends empty content, which Microsoft does not document (unverified) |
 | Showing you as available while you use Wren | Works | A Graph presence session (`setPresence`), refreshed at most every 4 minutes and only on input, so stepping away shows you inactive after 5 minutes and Away after 10. Ended at sign-out and exit, expires after an hour otherwise. Starts once Presence.ReadWrite is granted; can be turned off in Settings |
 | Profile photos | Works | Lazy, cached 7 days |
 | Multiple accounts | Works | Add from the account menu or Settings; ⌘⇧A switches. Each account has its own backend, cache, credentials and push connection. Notifications can arrive from background accounts. Signing in to an account twice keeps one |
