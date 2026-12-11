@@ -8,7 +8,8 @@
 Rust and Rune. No browser engine. Works with Microsoft Teams through Microsoft's official APIs.</p>
 
 [Download the latest Wren release](https://github.com/MaxTheTurtle0/wren/releases/latest)
-for Apple silicon, Windows x64 or Linux x64.
+for Windows x64 or Linux x64. The macOS download is on hold pending
+Developer ID signing and notarization.
 
 ![Wren in dark mode](docs/screenshots/chats-dark.png)
 

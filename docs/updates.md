@@ -82,7 +82,7 @@ It skips the automatic draft. Keep the Developer ID private key on the Mac.
    `spctl`. Never distribute the intermediate executable.
 3. Collect the final DMG and the two portable archives. Run the workflow's
    checksum and Ed25519 signing commands with the matching private key.
-   Verify all three hashes and the signature against the pinned key, then
+   Verify every package hash and the signature against the pinned key, then
    create a draft with the packages, `checksums.txt` and `checksums.txt.sig`.
    Inspect it before publishing as in step 4 above.
 
