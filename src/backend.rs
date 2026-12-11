@@ -18,6 +18,7 @@ use crate::model::{
 use crate::paths::AppDirs;
 use crate::sync::{Resource, Trigger};
 
+#[cfg(feature = "legacy")]
 pub use fastframe_shell::Waker;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +28,7 @@ pub enum AuthStatus {
     SignedOut,
     /// Reading the stored session at start.
     Restoring,
-    /// The browser is open on Microsoft's sign-in page.
+    /// The sign-in listener is ready. The browser may still need opening.
     WaitingForBrowser {
         url: String,
     },
@@ -89,6 +90,9 @@ pub enum Command {
         device_code: bool,
     },
     CancelSignIn,
+    ReopenSignIn {
+        url: String,
+    },
     SignOut,
     Fetch {
         resource: Resource,
@@ -384,5 +388,20 @@ impl Backend {
 impl Drop for Backend {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+#[cfg(not(feature = "legacy"))]
+#[derive(Clone, Default)]
+pub struct Waker(std::sync::Arc<std::sync::OnceLock<rune::Waker>>);
+#[cfg(not(feature = "legacy"))]
+impl Waker {
+    pub fn connect(&self, wake: rune::Waker) {
+        let _ = self.0.set(wake);
+        self.wake();
+    }
+    pub fn wake(&self) {
+        if let Some(wake) = self.0.get() {
+            wake();
+        }
     }
 }

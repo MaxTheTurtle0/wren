@@ -2,11 +2,24 @@
 
 Wren uses **delegated** Microsoft Graph permissions only. It acts as the
 signed-in person, and can never see more than that person can in Teams.
-It asks for the smallest set that covers its features. Permissions that only
-one feature needs are requested the first time someone uses that feature
-(incremental consent): Wren explains why, then opens Microsoft's consent page.
+By default Wren requests feature-specific permissions on first use.
+Wren explains why it needs the permission, then opens Microsoft’s consent page.
 `ChannelMessage.Read.All`, the one that needs admin consent, is requested when
 someone opens a channel.
+
+**Settings → Permissions** shows the optional permissions reported by
+Microsoft for the active account. **Request remaining permissions** asks for
+missing access to new chats, file sharing, availability and meeting chats
+together. Wren includes earlier grants in the request so they stay available.
+Channel access has a separate **Admin approval** action. Organisation policy
+can also require an administrator for individually consentable permissions.
+
+On macOS, sign-in opens the default HTTPS browser unless a dedicated call
+profile is configured. **Open default browser** reopens the same pending
+request. Cancel returns to the previous account after a
+permission request. If you submitted a request for administrator approval, wait for
+approval before choosing **Request remaining permissions** again. Wren
+checks the scopes returned by Microsoft before showing **Granted**.
 
 Pasting images into a new message uses `hostedContents` in the ordinary
 send request, covered by `ChatMessage.Send` or `ChannelMessage.Send`.

@@ -491,15 +491,19 @@ pub enum Action {
     AddFiles(Vec<std::path::PathBuf>),
     /// Removes a file from the draft, by position.
     RemoveFile(usize),
+    LoadPhoto(String),
     LoadMedia(String),
 
     SignIn,
     SignInWithCode,
+    /// Reopen the current PKCE request without starting a second listener.
+    ReopenSignIn,
     CancelSignIn,
     SignOut,
     /// Asks for an extra scope (incremental consent), such as channel
     /// message reading.
     RequestScope(&'static str),
+    RequestUserScopes,
     StartDemo,
     LeaveDemo,
     SaveAppRegistration {

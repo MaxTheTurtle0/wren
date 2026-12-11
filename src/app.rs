@@ -17,6 +17,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use crate::backend::{AuthStatus, Backend, Command, Event, Merge, Waker};
+#[cfg(not(feature = "legacy"))]
+use crate::desktop_ui::UiContext;
 use crate::html;
 use crate::model::{
     Access, Action, Availability, Channel, Chat, ChatKind, ConversationId, Delivery, Meeting,
@@ -26,7 +28,10 @@ use crate::model::{
 use crate::paths::AppDirs;
 use crate::settings::Settings;
 use crate::sync::{Resource, Trigger};
+#[cfg(feature = "legacy")]
 use crate::theme::Palette;
+#[cfg(feature = "legacy")]
+use egui::Context as UiContext;
 
 mod calls;
 mod history;
@@ -249,6 +254,8 @@ pub struct Account {
     /// `oid.tid`, once signed in or restored.
     pub id: Option<String>,
     pub auth: AuthStatus,
+    /// Preserve the live session while the user reviews optional permissions.
+    before_consent: Option<AuthStatus>,
     pub profile: Option<Profile>,
     pub granted: String,
     pub channel_access: Access,
@@ -269,7 +276,7 @@ pub struct Account {
     pub expanded_teams: HashSet<String>,
     pub selected_meeting: Option<String>,
     pub chat_filter: String,
-    pub chat_tab: crate::ui::chat_list::Tab,
+    pub chat_tab: crate::chat_filter::Tab,
     pub drafts: HashMap<ConversationId, Draft>,
     pub push: crate::realtime::PushStatus,
 
@@ -289,6 +296,7 @@ impl Account {
             backend,
             id: None,
             auth: AuthStatus::Restoring,
+            before_consent: None,
             profile: None,
             granted: String::new(),
             channel_access: Access::Unknown,
@@ -483,8 +491,11 @@ pub struct App {
     pub form_relay: String,
     pub form_status: String,
 
+    #[cfg(feature = "legacy")]
     pub(crate) workspace: crate::ui::workspace::Workspace,
+    #[cfg(feature = "legacy")]
     pub palette: Palette,
+    #[cfg(feature = "legacy")]
     applied_palette: Option<Palette>,
     pub window_focused: bool,
     pub window_hidden: bool,
@@ -569,6 +580,7 @@ impl App {
     }
 
     fn empty(dirs: AppDirs, settings: Settings, waker: Waker, demo: bool) -> Self {
+        #[cfg(feature = "legacy")]
         let palette = crate::theme::resolve(&settings.theme, true);
         Self {
             form_client_id: settings.client_id.clone(),
@@ -597,8 +609,11 @@ impl App {
             toasts: Vec::new(),
             next_toast: 0,
             actions: Vec::new(),
+            #[cfg(feature = "legacy")]
             palette,
+            #[cfg(feature = "legacy")]
             workspace: Default::default(),
+            #[cfg(feature = "legacy")]
             applied_palette: None,
             window_focused: true,
             window_hidden: false,
@@ -781,7 +796,7 @@ impl App {
 
     /// Work every frame does, with or without a window: backend events of
     /// every account, tray clicks, reminders.
-    pub fn background(&mut self, ctx: &egui::Context) {
+    pub fn background(&mut self, ctx: &UiContext) {
         for event in self.service.poll() {
             self.handle(event, ctx);
         }
@@ -832,7 +847,8 @@ impl App {
 
     /// Tracks focus and input; coming back to the window refreshes what it
     /// shows, and using it keeps the presence session Available.
-    pub fn observe_window(&mut self, ctx: &egui::Context) {
+    #[cfg(feature = "legacy")]
+    pub fn observe_window(&mut self, ctx: &UiContext) {
         // Draft and failed-send sources are authoritative even after the
         // window's bounded display cache has evicted their compressed bytes.
         if let Some(draft) = self.open.as_ref().and_then(|id| self.drafts.get(id)) {
@@ -885,6 +901,28 @@ impl App {
         self.tick_call(ctx);
     }
 
+    #[cfg(not(feature = "legacy"))]
+    pub fn window_event(&mut self, focused: bool, input: bool, ctx: &UiContext) {
+        if focused && !self.window_focused {
+            self.fetch_view(Trigger::Focused);
+            self.fetch(Resource::MyPresence, Trigger::Focused);
+            if let Some(ConversationId::Chat(chat)) = self.open.clone() {
+                self.mark_read(&chat);
+            }
+        }
+        self.window_focused = focused;
+        if input && focused && !self.demo {
+            let now = crate::time::now() as f64 / 1000.;
+            if self.last_input.is_none_or(|last| now - last > 60.) {
+                for account in &self.accounts {
+                    account.backend.send(Command::PresenceActive);
+                }
+                self.last_input = Some(now);
+            }
+        }
+        self.tick_call(ctx);
+    }
+
     fn handle_tray(&mut self) {
         let Some(tray) = &self.tray else { return };
         for event in tray.events() {
@@ -912,7 +950,7 @@ impl App {
     }
 
     /// Meeting reminders from the cached calendars: no network involved.
-    fn remind(&mut self, ctx: &egui::Context) {
+    fn remind(&mut self, ctx: &UiContext) {
         if !self.settings.notifications {
             return;
         }
@@ -953,7 +991,7 @@ impl App {
     // -- Events ------------------------------------------------------------------
 
     /// Applies one event to the account at `self.active`.
-    pub fn handle(&mut self, event: Event, ctx: &egui::Context) {
+    pub fn handle(&mut self, event: Event, ctx: &UiContext) {
         match event {
             Event::Update(event) => match event {
                 crate::updates::Event::Status(status) => {
@@ -1150,8 +1188,31 @@ impl App {
         }
     }
 
+    fn reopen_sign_in(&self) {
+        if let AuthStatus::WaitingForBrowser { url } = &self.auth {
+            self.backend
+                .send(Command::ReopenSignIn { url: url.clone() });
+        }
+    }
+
     fn on_auth(&mut self, status: AuthStatus) {
         log::info!("account: {}", status.log_label());
+        if let AuthStatus::Failed(reason) = &status
+            && let Some(previous) = self.before_consent.take()
+        {
+            self.auth = previous;
+            self.toast(
+                ToastKind::Error,
+                format!("Permission request failed. {reason}"),
+            );
+            return;
+        }
+        if matches!(
+            status,
+            AuthStatus::SignedIn { .. } | AuthStatus::SignedOut | AuthStatus::Expired { .. }
+        ) {
+            self.before_consent = None;
+        }
         let became_signed_in = matches!(status, AuthStatus::SignedIn { .. })
             && !matches!(self.auth, AuthStatus::SignedIn { .. });
         match &status {
@@ -1414,7 +1475,7 @@ impl App {
 
     // -- Actions -------------------------------------------------------------------
 
-    pub fn apply_actions(&mut self, ctx: &egui::Context) {
+    pub fn apply_actions(&mut self, ctx: &UiContext) {
         let mut rounds = 0;
         while !self.actions.is_empty() && rounds < 8 {
             rounds += 1;
@@ -1424,7 +1485,7 @@ impl App {
         }
     }
 
-    pub fn apply(&mut self, action: Action, ctx: &egui::Context) {
+    pub fn apply(&mut self, action: Action, ctx: &UiContext) {
         match action {
             Action::CheckUpdate => self.check_update(self.settings.automatic_updates),
             Action::SetAutomaticUpdates(enabled) => {
@@ -1704,6 +1765,17 @@ impl App {
                     draft.files.remove(index);
                 }
             }
+            Action::LoadPhoto(user) => {
+                let missing = match self.photos.get(&user) {
+                    Some(Image::Ready(uri)) => !crate::images::contains(ctx, uri),
+                    None => true,
+                    _ => false,
+                };
+                if missing && self.is_signed_in_here() && !self.demo && !user.is_empty() {
+                    self.photos.insert(user.clone(), Image::Loading);
+                    self.backend.send(Command::Photo(user));
+                }
+            }
             Action::LoadMedia(url) => {
                 let missing = match self.media.get(&url) {
                     Some(Image::Ready(uri)) => !crate::images::contains(ctx, uri),
@@ -1728,14 +1800,36 @@ impl App {
                 extra_scopes: Vec::new(),
                 device_code: true,
             }),
+            Action::ReopenSignIn => self.reopen_sign_in(),
             Action::CancelSignIn => {
                 self.backend.send(Command::CancelSignIn);
-                self.auth = AuthStatus::SignedOut;
+                if self.before_consent.is_none() {
+                    self.auth = AuthStatus::SignedOut;
+                }
             }
             Action::SignOut => self.sign_out(),
+            Action::RequestUserScopes => {
+                let extra_scopes: Vec<_> = crate::auth::OPTIONAL_SCOPES
+                    .iter()
+                    .copied()
+                    .filter(|&scope| {
+                        scope != crate::auth::CHANNEL_READ_SCOPE && !self.has_scope(scope)
+                    })
+                    .map(str::to_owned)
+                    .collect();
+                if !extra_scopes.is_empty() {
+                    self.overlay = None;
+                    self.before_consent = Some(self.auth.clone());
+                    self.backend.send(Command::SignIn {
+                        extra_scopes,
+                        device_code: false,
+                    });
+                }
+            }
             Action::RequestScope(scope) => {
                 self.overlay = None;
                 if !self.demo {
+                    self.before_consent = Some(self.auth.clone());
                     self.backend.send(Command::SignIn {
                         extra_scopes: vec![scope.to_owned()],
                         device_code: false,
@@ -1913,6 +2007,7 @@ impl App {
             Action::CloseOverlay => {
                 self.overlay = None;
                 // Give loaders a pass without the original so they can release it.
+                #[cfg(feature = "legacy")]
                 ctx.request_repaint();
             }
             Action::PreviewImage(uri) => {
@@ -2001,6 +2096,7 @@ impl App {
             Action::DismissToast(id) => self.toasts.retain(|t| t.id != id),
             Action::Quit => {
                 self.quit_requested = true;
+                #[cfg(feature = "legacy")]
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
         }
@@ -2094,7 +2190,7 @@ impl App {
                 .iter()
                 .filter(|c| {
                     self.chat_tab.includes(c, &me)
-                        && crate::ui::chat_list::matches_filter(c, &self.chat_filter, &me)
+                        && crate::chat_filter::matches_filter(c, &self.chat_filter, &me)
                 })
                 .map(|c| ConversationId::Chat(c.id.clone()))
                 .collect(),
@@ -2466,6 +2562,7 @@ fn preview_text(message: &Message) -> String {
     }
 }
 
+#[cfg(feature = "legacy")]
 impl fastframe_shell::Resident for App {
     fn closed(&self) -> fastframe_shell::Closed {
         let tray_shown = self
@@ -2486,7 +2583,7 @@ impl fastframe_shell::Resident for App {
         self.applied_palette = None;
     }
 
-    fn headless_frame(&mut self, ctx: &egui::Context) -> fastframe_shell::Headless {
+    fn headless_frame(&mut self, ctx: &UiContext) -> fastframe_shell::Headless {
         self.background(ctx);
         if self.quit_requested {
             fastframe_shell::Headless::Quit
@@ -2527,9 +2624,8 @@ fn open_external(url: &str) {
     }
 }
 
-/// Hands image bytes to egui under a URI with the right extension, so its
-/// loaders decode them. Unknown formats are refused.
-fn register_image(ctx: &egui::Context, key: &str, bytes: Vec<u8>) -> Option<String> {
+/// Register supported image bytes under an internal URI.
+fn register_image(ctx: &UiContext, key: &str, bytes: Vec<u8>) -> Option<String> {
     let extension = match bytes.get(..4)? {
         [0xFF, 0xD8, ..] => "jpg",
         [0x89, b'P', b'N', b'G'] => "png",
@@ -2555,7 +2651,7 @@ mod tests {
     #[test]
     fn inactive_conversations_are_bounded_but_unsent_messages_and_drafts_survive() {
         let (mut app, mut commands) = app();
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         let unsent = ConversationId::Chat("unsent".into());
         let mut pending = message("pending", 1);
         pending.delivery = Delivery::Failed;
@@ -2695,7 +2791,7 @@ mod tests {
     #[test]
     fn pasted_images_send_without_text_and_survive_retry() {
         let (mut app, mut commands) = app();
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         let chat = ConversationId::Chat("19:images".into());
         let image = crate::clipboard::encode_rgba(1, 1, &[0, 128, 255, 255]).unwrap();
         app.handle(
@@ -2771,7 +2867,7 @@ mod tests {
                 text: "é".into(),
                 image: Ok(None),
             },
-            &egui::Context::default(),
+            &UiContext::default(),
         );
         assert_eq!(app.drafts[&chat].text, "AéZ");
         assert_eq!(app.drafts[&chat].paste_cursor, Some(2));
@@ -2784,7 +2880,7 @@ mod tests {
         let chat = ConversationId::Chat("19:history".into());
         app.conversations.entry(chat.clone()).or_default().messages =
             vec![message("first", 200), message("last", 300)];
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         app.apply(Action::LoadOlder(chat.clone()), &ctx);
         app.apply(Action::LoadOlder(chat.clone()), &ctx);
         assert!(matches!(
@@ -2814,7 +2910,7 @@ mod tests {
         let (mut app, _) = app();
         let (service, mut commands) = Backend::recording();
         app.service = service;
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         app.apply(Action::CheckUpdate, &ctx);
         assert!(matches!(
             commands.try_recv().unwrap(),
@@ -2876,7 +2972,7 @@ mod tests {
     fn sending_is_optimistic_and_reconciled() {
         let (mut app, mut commands) = app();
         let chat = ConversationId::Chat("19:a".into());
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         app.apply(
             Action::Send {
                 conversation: chat.clone(),
@@ -2935,7 +3031,7 @@ mod tests {
             last_read: Some(1),
             ..Default::default()
         }];
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         app.apply(
             Action::OpenConversation(ConversationId::Chat("19:a".into())),
             &ctx,
@@ -2956,7 +3052,7 @@ mod tests {
     #[test]
     fn only_teams_links_are_joined() {
         let (mut app, _commands) = app();
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         app.apply(Action::JoinMeeting("https://evil.example/x".into()), &ctx);
         assert_eq!(app.toasts.len(), 1);
     }
@@ -2984,7 +3080,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("plan.pdf");
         std::fs::write(&file, b"%PDF").unwrap();
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         app.apply(
             Action::Send {
                 conversation: chat.clone(),
@@ -3018,10 +3114,48 @@ mod tests {
     }
 
     #[test]
+    fn reopening_sign_in_reuses_the_pending_flow_only() {
+        let (mut app, mut commands) = app();
+        let ctx = UiContext::default();
+        app.apply(Action::ReopenSignIn, &ctx);
+        assert!(commands.try_recv().is_err());
+        let url =
+            "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?state=fixture"
+                .to_owned();
+        app.handle(
+            Event::Auth(AuthStatus::WaitingForBrowser { url: url.clone() }),
+            &ctx,
+        );
+        app.apply(Action::ReopenSignIn, &ctx);
+        assert!(matches!(
+            commands.try_recv(),
+            Ok(Command::ReopenSignIn { url: pending }) if pending == url
+        ));
+        assert!(commands.try_recv().is_err());
+    }
+
+    #[test]
+    fn cancelled_extra_consent_restores_existing_account() {
+        let (mut app, _commands) = app();
+        let ctx = UiContext::default();
+        let previous = app.auth.clone();
+        app.apply(Action::RequestUserScopes, &ctx);
+        app.handle(
+            Event::Auth(AuthStatus::WaitingForBrowser { url: String::new() }),
+            &ctx,
+        );
+        app.apply(Action::CancelSignIn, &ctx);
+        app.handle(Event::Auth(AuthStatus::Failed("Cancelled".into())), &ctx);
+        assert_eq!(app.auth, previous);
+        assert!(!app.has_scope(crate::auth::CHAT_CREATE_SCOPE));
+        assert!(app.before_consent.is_none());
+    }
+
+    #[test]
     fn features_needing_new_permissions_ask_first() {
         let (mut app, mut commands) = app();
         app.granted = "User.Read Chat.ReadWrite".into();
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         app.apply(Action::OpenNewChat, &ctx);
         assert_eq!(
             app.overlay,
@@ -3063,7 +3197,7 @@ mod tests {
             username: "me@fabrikam.com".into(),
         };
         app.accounts[1].open = Some(ConversationId::Chat("19:b".into()));
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         // An event for account 1 while account 0 shows.
         app.active = 1;
         app.hidden = true;
@@ -3094,7 +3228,7 @@ mod tests {
         let (second, _second_commands) = Backend::recording();
         app.accounts.push(Account::new(second));
         app.active = 1;
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         app.handle(
             Event::Auth(AuthStatus::SignedIn {
                 account: "u-me.t1".into(),

@@ -24,47 +24,12 @@ path = "LICENSE-MIT"
 license = "MIT"
 checksum = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
 
-[accesskit_atspi_common.clarify]
-license = "MIT OR Apache-2.0"
-[[accesskit_atspi_common.clarify.git]]
-path = "LICENSE-MIT"
-license = "MIT"
-checksum = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
-
 [accesskit_consumer.clarify]
 license = "MIT OR Apache-2.0"
 [[accesskit_consumer.clarify.git]]
 path = "LICENSE-MIT"
 license = "MIT"
 checksum = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
-
-[accesskit_macos.clarify]
-license = "MIT OR Apache-2.0"
-[[accesskit_macos.clarify.git]]
-path = "LICENSE-MIT"
-license = "MIT"
-checksum = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
-
-[accesskit_unix.clarify]
-license = "MIT OR Apache-2.0"
-[[accesskit_unix.clarify.git]]
-path = "LICENSE-MIT"
-license = "MIT"
-checksum = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
-
-[accesskit_windows.clarify]
-license = "MIT OR Apache-2.0"
-[[accesskit_windows.clarify.git]]
-path = "LICENSE-MIT"
-license = "MIT"
-checksum = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
-
-[accesskit_winit.clarify]
-license = "Apache-2.0"
-[[accesskit_winit.clarify.git]]
-path = "LICENSE-APACHE"
-license = "Apache-2.0"
-checksum = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
 
 [block2.clarify]
 # New objc2 releases link to the MIT grant instead of shipping its full text.
@@ -90,105 +55,6 @@ path = "LICENSE"
 license = "Apache-2.0"
 checksum = "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a"
 
-[ecolor.clarify]
-license = "MIT OR Apache-2.0"
-[[ecolor.clarify.files]]
-path = "../../LICENSE-MIT"
-license = "MIT"
-checksum = "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-
-[eframe.clarify]
-license = "MIT OR Apache-2.0"
-[[eframe.clarify.files]]
-path = "../../LICENSE-MIT"
-license = "MIT"
-checksum = "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-
-[egui.clarify]
-license = "MIT OR Apache-2.0"
-[[egui.clarify.files]]
-path = "../../LICENSE-MIT"
-license = "MIT"
-checksum = "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-
-[egui-winit.clarify]
-license = "MIT OR Apache-2.0"
-[[egui-winit.clarify.files]]
-path = "../../LICENSE-MIT"
-license = "MIT"
-checksum = "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-
-[egui_extras.clarify]
-license = "MIT OR Apache-2.0"
-[[egui_extras.clarify.files]]
-path = "../../LICENSE-MIT"
-license = "MIT"
-checksum = "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-
-[egui_glow.clarify]
-license = "MIT OR Apache-2.0"
-[[egui_glow.clarify.files]]
-path = "../../LICENSE-MIT"
-license = "MIT"
-checksum = "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-
-[emath.clarify]
-license = "MIT OR Apache-2.0"
-[[emath.clarify.files]]
-path = "../../LICENSE-MIT"
-license = "MIT"
-checksum = "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-
-[epaint.clarify]
-license = "MIT OR Apache-2.0"
-[[epaint.clarify.files]]
-path = "../../LICENSE-MIT"
-license = "MIT"
-checksum = "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
-
-[fastframe-desktop.clarify]
-license = "MIT"
-[[fastframe-desktop.clarify.files]]
-path = "../../LICENSE"
-license = "MIT"
-checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
-
-[fastframe-emoji.clarify]
-license = "MIT"
-[[fastframe-emoji.clarify.files]]
-path = "../../LICENSE"
-license = "MIT"
-checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
-
-[fastframe-file.clarify]
-license = "MIT"
-[[fastframe-file.clarify.files]]
-path = "../../LICENSE"
-license = "MIT"
-checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
-
-[fastframe-fonts.clarify]
-license = "MIT AND OFL-1.1"
-[[fastframe-fonts.clarify.files]]
-path = "../../LICENSE"
-license = "MIT"
-checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
-[[fastframe-fonts.clarify.files]]
-path = "fonts/Inter-LICENSE.txt"
-license = "OFL-1.1"
-checksum = "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a"
-
-[fastframe-icons.clarify]
-license = "MIT AND ISC"
-[[fastframe-icons.clarify.files]]
-path = "icons/lucide/LICENSE.txt"
-license = "ISC"
-checksum = "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57"
-[[fastframe-icons.clarify.files]]
-path = "../../LICENSE"
-license = "MIT"
-checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
-
 [fastframe-instance.clarify]
 license = "MIT"
 [[fastframe-instance.clarify.files]]
@@ -199,41 +65,6 @@ checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
 [fastframe-log.clarify]
 license = "MIT"
 [[fastframe-log.clarify.files]]
-path = "../../LICENSE"
-license = "MIT"
-checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
-
-[fastframe-titlebar.clarify]
-license = "MIT"
-[[fastframe-titlebar.clarify.files]]
-path = "../../LICENSE"
-license = "MIT"
-checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
-
-[fastframe-scroll.clarify]
-license = "MIT"
-[[fastframe-scroll.clarify.files]]
-path = "../../LICENSE"
-license = "MIT"
-checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
-
-[fastframe-shell.clarify]
-license = "MIT"
-[[fastframe-shell.clarify.files]]
-path = "../../LICENSE"
-license = "MIT"
-checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
-
-[fastframe-text.clarify]
-license = "MIT"
-[[fastframe-text.clarify.files]]
-path = "../../LICENSE"
-license = "MIT"
-checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
-
-[fastframe-theme.clarify]
-license = "MIT"
-[[fastframe-theme.clarify.files]]
 path = "../../LICENSE"
 license = "MIT"
 checksum = "bb88b08f452b933a9e7cd83abc7f009a8e298e41dfc9bca9d6e50f0435b2fa43"
@@ -524,3 +355,189 @@ license = "MIT"
 path = "LICENSE"
 license = "MIT"
 checksum = "f97daf1a0124413dccf399a4e6626b4b74acd05282f80b6d64ac82225650b77a"
+
+[ab_glyph.clarify]
+license = "Apache-2.0"
+[[ab_glyph.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+checksum = "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+
+[ab_glyph_rasterizer.clarify]
+license = "Apache-2.0"
+[[ab_glyph_rasterizer.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+checksum = "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+
+[blake3.clarify]
+license = "CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception"
+[[blake3.clarify.files]]
+path = "LICENSE_A2"
+license = "Apache-2.0"
+checksum = "00fcc7a934ddbc9ece2a7cc063ac788e284b703b1d705ccbba72d462aa97921e"
+
+[constant_time_eq.clarify]
+license = "CC0-1.0 OR MIT-0 OR Apache-2.0"
+[[constant_time_eq.clarify.files]]
+path = "LICENSE-APACHE"
+license = "Apache-2.0"
+checksum = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+
+[libm.clarify]
+license = "MIT"
+[[libm.clarify.files]]
+path = "LICENSE.txt"
+license = "MIT"
+checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+
+[objc2-core-text.clarify]
+license = "MIT OR Apache-2.0 OR Zlib"
+override-git-commit = "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2"
+[[objc2-core-text.clarify.git]]
+path = "LICENSE.txt"
+license = "MIT"
+checksum = "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+
+[objc2-core-video.clarify]
+license = "MIT OR Apache-2.0 OR Zlib"
+override-git-commit = "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2"
+[[objc2-core-video.clarify.git]]
+path = "LICENSE.txt"
+license = "MIT"
+checksum = "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+
+[objc2-metal.clarify]
+license = "MIT OR Apache-2.0 OR Zlib"
+override-git-commit = "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2"
+[[objc2-metal.clarify.git]]
+path = "LICENSE.txt"
+license = "MIT"
+checksum = "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+
+[objc2-quartz-core.clarify]
+license = "MIT OR Apache-2.0 OR Zlib"
+override-git-commit = "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2"
+[[objc2-quartz-core.clarify.git]]
+path = "LICENSE.txt"
+license = "MIT"
+checksum = "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+
+[owned_ttf_parser.clarify]
+license = "Apache-2.0"
+[[owned_ttf_parser.clarify.files]]
+path = "LICENSE"
+license = "Apache-2.0"
+checksum = "a6cba85bc92e0cff7a450b1d873c0eaa2e9fc96bf472df0247a26bec77bf3ff9"
+
+[procwatch.clarify]
+license = "MIT"
+[[procwatch.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune.clarify]
+license = "MIT"
+[[rune.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-edit.clarify]
+license = "MIT"
+[[rune-edit.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-gpu.clarify]
+license = "MIT"
+[[rune-gpu.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-image.clarify]
+license = "MIT"
+[[rune-image.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-justify.clarify]
+license = "MIT"
+[[rune-justify.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-paint.clarify]
+license = "MIT"
+[[rune-paint.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-present.clarify]
+license = "MIT"
+[[rune-present.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-preview.clarify]
+license = "MIT"
+[[rune-preview.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-render.clarify]
+license = "MIT"
+[[rune-render.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-spell.clarify]
+license = "MIT"
+[[rune-spell.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-staging.clarify]
+license = "MIT"
+[[rune-staging.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-text.clarify]
+license = "MIT"
+[[rune-text.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-transfer.clarify]
+license = "MIT"
+[[rune-transfer.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[spirv.clarify]
+license = "Apache-2.0"
+[[spirv.clarify.git]]
+path = "LICENSE"
+license = "Apache-2.0"
+checksum = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+
+[windows-registry.clarify]
+license = "MIT OR Apache-2.0"
+[[windows-registry.clarify.files]]
+path = "license-mit"
+license = "MIT"
+checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"

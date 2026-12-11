@@ -5,11 +5,11 @@
   </picture>
 </p>
 <p align="center">A fast, native client for Microsoft Teams chats, channels and meetings.<br>
-Rust with Rune layout and egui. No browser engine. Works with Microsoft Teams through Microsoft's official APIs.</p>
+Rust and Rune. No browser engine. Works with Microsoft Teams through Microsoft's official APIs.</p>
 
 ![Wren in dark mode](docs/screenshots/chats-dark.png)
 
-> **Status: early preview (0.2).** The interface, sign-in, Graph integration
+> **Status: early preview (0.3.2).** The interface, sign-in, Graph integration
 > and cache are tested against mocks. The maintainer has also completed the
 > live-account acceptance checks, including real push notifications. See
 > [what works and what was verified](docs/features.md) for the verified scope
@@ -24,15 +24,9 @@ native messaging client in the spirit of
 draws only when something changes, bounded image caches, and every view served
 from a local cache first.
 
-Measured on a Mac mini (Apple Silicon, macOS 27), release build with demo data
-([details and method](docs/performance.md)):
-
-| | Wren 0.1 |
-|---|---|
-| Launch to first frame | 101–120 ms across six demo launches |
-| Idle CPU, window open | 0.0% |
-| Memory (physical footprint) | 57 MiB settled offline demo |
-| Binary / app bundle | About 16 MiB |
+On an Apple Silicon MacBook Air, Wren 0.3.2 used 72.9 MiB in a signed-in
+idle sample. A separate headless scroll test with 100,000 messages took
+0.445 ms per frame at p95. See the [method and limits](docs/performance.md).
 
 ## Features
 
@@ -41,13 +35,13 @@ Measured on a Mac mini (Apple Silicon, macOS 27), release build with demo data
 | Chats: list, unread, history, send, quote replies, reactions, edit, delete, mark read | ✅ Implemented (Graph) |
 | New chats, @mentions in the composer, sending files (OneDrive upload and sharing) | ✅ Implemented |
 | Rich text, mentions, emoji, links, code, inline images | ✅ Implemented (native rendering of Teams HTML) |
-| Images in chats and drafts | ✅ Cropped draft thumbnails; click either for the same full preview with fit and 100% views |
+| Images in chats and drafts | ✅ Load a message image on demand or preview a draft image |
 | Teams and channels, threaded posts and replies | ✅ Implemented; reading channel posts needs admin consent |
 | Local full-text search plus Microsoft Search, ⌘K switcher | ✅ Implemented |
 | Calendar, meeting reminders, Join | ✅ Implemented |
 | Calls and meetings | ✅ In Teams on the web, in its own Edge or Chrome window beside Wren, with the meeting chat and a call bar in Wren; free, since the call runs in Microsoft's client ([how](docs/calling.md)) |
 | Presence, photos | ✅ Implemented |
-| Light, dark and system themes, 8 palettes, keyboard shortcuts, tray, notifications | ✅ Implemented |
+| Light, dark and system themes, keyboard shortcuts, tray, notifications | ✅ Implemented |
 | Offline demo mode | ✅ `wren --demo` |
 | App updates | ✅ Daily checks and verified downloads from GitHub releases; restart when ready ([details](docs/updates.md)) |
 | Real-time updates | ✅ On open, focus and refresh. 🧪 Push through a self-hostable `wren-relay` (experimental), since Microsoft forbids polling ([why](docs/realtime.md)) |
@@ -84,10 +78,10 @@ tenants, and most tenants block unverified multi-tenant apps.
    `WREN_TENANT` in the environment.
 3. In most tenants an administrator must approve `Chat.ReadWrite` and
    `Calendars.Read`, which the default consent policy excludes, and
-   `ChannelMessage.Read.All` for channel posts. Wren shows an admin-consent
-   link under **Settings**. Starting a chat, sending a file and setting
-   your status each ask for one more permission the first time. Each
-   permission is explained in [docs/permissions.md](docs/permissions.md).
+   `ChannelMessage.Read.All` for channel posts. Open **Settings → Permissions** to check
+   the current account and **Request remaining permissions** to enable new
+   chats, file sharing, availability and meeting chats together. You can
+   also grant each permission on first use. See [permissions](docs/permissions.md).
 
 Personal Microsoft accounts and Teams (free) are not supported; Graph's Teams
 APIs serve work and school accounts only.
@@ -96,7 +90,7 @@ APIs serve work and school accounts only.
 
 | Platform | Command |
 |---|---|
-| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.2.0` |
+| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.2` |
 | Linux | `cargo build --release && packaging/linux/install.sh` (installs to `~/.local`) |
 | Windows | `cargo build --release` (icon and version embedded by `build.rs`) |
 
@@ -118,20 +112,11 @@ development and can ask for approval again after each replacement. See
 `⌘,` settings · `⌘/` all shortcuts. (`⌘` is Ctrl on
 Windows and Linux.)
 
-`Tab` or `Enter` picks a mention suggestion and keeps focus in the composer.
-Space after completing a mention adds a space so you can keep typing.
-
-Long drafts grow to a limited height, then scroll inside the composer. The
-conversation and the Send and Attach buttons stay visible when pasting large text.
-
-The sidebar puts Chat, Teams, Calendar and Calls above the conversation list.
-Choose All, Unread or Groups in Chat, then type a name to narrow the results.
-Alt ↑/↓ follows that list. Select the account at the bottom to switch accounts
-or update your status. Choose Dark in Settings for a black sidebar and a
-charcoal conversation pane. System, Light and the named palettes remain available.
-
-Search fields keep their height when typing or clearing. Settings and sign-in
-fields use the same padded input style.
+Select a mention suggestion to insert it in the composer. The chat list
+supports All, Unread and Groups, with a text filter inside each view.
+Below 760 points, use Back to switch between the conversation and the list.
+The account button opens account and status settings. Choose Dark in
+Preferences for a black sidebar and a charcoal conversation pane.
 
 ## Architecture
 
@@ -139,12 +124,10 @@ The views read state and emit actions, a single reducer applies them, and a
 tokio runtime on its own thread does all network and disk work. Details are in
 [docs/architecture.md](docs/architecture.md).
 
-[Rune](https://github.com/anomalyco/rune) handles workspace layout and avatar
-colours. egui draws the widgets and handles input and accessibility.
-
-Built on [fastframe](https://github.com/crmne/fastframe) (fonts, colour emoji,
-icons, palettes, tray, window shell, title bar, single instance, scrolling,
-logging) and the egui and winit forks shared with Spotifast and ZapFast.
+[Rune](https://github.com/anomalyco/rune) runs the native window, input,
+accessibility, text, layout and GPU rendering. [fastframe](https://github.com/crmne/fastframe)
+supplies the tray, single-instance handling, updates and logging. The earlier
+egui client is isolated in a separate Cargo project under `legacy/`.
 
 ## Known Microsoft API limitations
 

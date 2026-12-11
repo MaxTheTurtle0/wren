@@ -4,6 +4,8 @@ pub const TEXT: &str = concat!(
     include_str!("../LICENSE"),
     "\n\nTHIRD-PARTY-NOTICES.md\n\n",
     include_str!("../THIRD-PARTY-NOTICES.md"),
+    "\n\npackaging/rune-notices.md\n\n",
+    include_str!("../packaging/rune-notices.md"),
     "\n\nlicenses/dependencies.txt\n\n",
     include_str!("../licenses/dependencies.txt"),
     "\n\nassets/fonts/Inter-LICENSE.txt\n\n",

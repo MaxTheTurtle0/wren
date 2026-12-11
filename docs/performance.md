@@ -1,5 +1,35 @@
 # Performance
 
+## Rune desktop, 11 December 2026
+
+On an Apple Silicon MacBook Air the signed-in 0.3.2 release showed 72.9 MiB
+physical footprint in `vmmap -summary` with a 134.0 MiB peak. Four samples
+from `top -l 4 -s 1` reported 0.0%, 0.0%, 0.1% and 0.0% CPU. This is a
+short idle sample. Cached content, push and window activity affect results.
+
+The 0.3.2 release build used Rust 1.99.1, LTO disabled and 16 codegen units.
+The probe uses a 1240 × 800 Rune runtime at 2× scale, warms up for 40
+frames and alternates scroll direction every 160 frames. A single run gave
+the following wall times for wheel handling, layout, text and scene generation.
+
+| Messages | Frames that moved | Median | p95 | p99 |
+|---|---|---|---|---|
+| 10,000 | 600/600 | 0.154 ms | 0.471 ms | 0.558 ms |
+| 100,000 | 600/600 | 0.151 ms | 0.445 ms | 0.476 ms |
+
+These timings exclude presentation, GPU submission, network and frame pacing.
+They cannot establish display FPS. The probe differs from the earlier egui
+benchmark. To repeat the current measurement, run
+
+```sh
+cargo run --locked --release --example perf_probe -- 10000
+cargo run --locked --release --example perf_probe -- 100000
+```
+
+## Historical measurements for 0.1 and 0.2
+
+The remaining sections describe the earlier egui client.
+
 ## Workspace redesign, 11 December 2026
 
 On an M3 MacBook Air running macOS 27.0.1, the 0.2 release build spent
@@ -97,17 +127,18 @@ New histories and width/font changes still require an initial index rebuild.
 These timings exclude tessellation, GPU rendering, networking and frame pacing.
 Tests run the same views without a display or account.
 
-## Measuring
+## Measuring the legacy client
 
 ```sh
-cargo build --locked --release --bin wren --example perf_probe
+export CARGO_TARGET_DIR="$PWD/target"
+cargo build --manifest-path legacy/Cargo.toml --locked --release --bin wren --example perf_probe
 CODESIGN_IDENTITY=- \
 packaging/macos/bundle.sh target/release/wren target/Wren.app 0.1.0
 open -W -n --stdout /tmp/wren-startup.txt target/Wren.app --args --demo --measure-startup
 open -n target/Wren.app --args --demo
 # After settling, inspect this bundle's PID with footprint, vmmap and top.
 
-cargo run --locked --release --example perf_probe -- \
+cargo run --manifest-path legacy/Cargo.toml --locked --release --example perf_probe -- \
   --case history --messages 100000 --frames 300 --output history.jsonl
 ```
 

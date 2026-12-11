@@ -237,6 +237,15 @@ impl Worker {
                 extra_scopes,
                 device_code,
             } => self.sign_in(extra_scopes, device_code),
+            Command::ReopenSignIn { url } => {
+                if self.options.open_browser
+                    && self.cancel_sign_in.is_some()
+                    && let Some(config) = &self.config
+                    && url.starts_with(&format!("{}?", config.authorize_url()))
+                {
+                    launch_sign_in(url, self.out.clone());
+                }
+            }
             Command::CancelSignIn => {
                 if let Some(cancel) = self.cancel_sign_in.take() {
                     let _ = cancel.send(true);
@@ -448,8 +457,9 @@ impl Worker {
             self.out.send(Event::Auth(AuthStatus::NotConfigured));
             return;
         };
-        if let Some(previous) = self.cancel_sign_in.take() {
-            let _ = previous.send(true);
+        // A second click must not cancel the listener behind an open tab.
+        if self.cancel_sign_in.is_some() {
+            return;
         }
         let (cancel, cancelled) = watch::channel(false);
         self.cancel_sign_in = Some(cancel);
@@ -1745,6 +1755,48 @@ async fn push_loop(
     }
 }
 
+/// Ask Launch Services which app handles Microsoft sign-in. Addressing
+/// that app explicitly also activates browsers that ignore a generic open.
+#[cfg(target_os = "macos")]
+fn default_browser_id() -> Option<String> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::{NSBundle, NSString, NSURL};
+
+    let site = NSURL::URLWithString(&NSString::from_str("https://login.microsoftonline.com/"))?;
+    let browser = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&site)?;
+    Some(
+        NSBundle::bundleWithURL(&browser)?
+            .bundleIdentifier()?
+            .to_string(),
+    )
+}
+
+/// Wait for the operating system to handle the open request on a worker.
+/// The request contains private OAuth state. Never print the URL or stderr.
+fn launch_sign_in(url: String, out: Outbox) {
+    tokio::task::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        let ok = {
+            let mut command = std::process::Command::new("/usr/bin/open");
+            if let Some(id) = default_browser_id() {
+                command.args(["-b", &id]);
+            }
+            command
+                .arg(&url)
+                .output()
+                .is_ok_and(|output| output.status.success())
+        };
+        #[cfg(not(target_os = "macos"))]
+        let ok = open::that(&url).is_ok();
+        if !ok {
+            out.send(Event::Error(
+                "Could not open Microsoft sign-in. Use Open default browser or try a device code."
+                    .into(),
+            ));
+        }
+    });
+}
+
 async fn browser_sign_in(
     http: &reqwest::Client,
     config: &AuthConfig,
@@ -1756,21 +1808,22 @@ async fn browser_sign_in(
     open_browser: Option<Option<crate::calling::browser::BrowserProfile>>,
 ) -> Result<token::TokenResponse, String> {
     let loopback = Loopback::bind().await.map_err(|e| e.to_string())?;
-    let flow = auth::begin_browser(config, loopback.port(), extra, hint, !extra.is_empty());
+    let flow = auth::begin_browser(config, loopback.port(), extra, hint);
     out.send(Event::Auth(AuthStatus::WaitingForBrowser {
         url: flow.url.clone(),
     }));
     if let Some(browser) = open_browser {
-        // The call browser, so Teams on the web later finds this Microsoft
-        // session; the default browser otherwise or if that fails.
-        let launched = browser.and_then(|b| {
-            crate::calling::browser::page(&b.browser, &flow.url, b.profile.as_deref())
-                .map(|launch| crate::calling::browser::spawn(&launch))
-        });
-        if !matches!(launched, Some(Ok(())))
-            && let Err(error) = open::that_detached(&flow.url)
-        {
-            log::warn!("could not open the browser: {error}");
+        // A dedicated profile is an explicit choice. Otherwise macOS should
+        // activate the user's normal browser through Launch Services.
+        #[cfg(target_os = "macos")]
+        let browser = browser.filter(|b| b.profile.is_some());
+        let launched = browser
+            .and_then(|b| {
+                crate::calling::browser::page(&b.browser, &flow.url, b.profile.as_deref())
+            })
+            .is_some_and(|launch| crate::calling::browser::spawn(&launch).is_ok());
+        if !launched {
+            launch_sign_in(flow.url.clone(), out.clone());
         }
     }
     let code = loopback

@@ -65,12 +65,14 @@ pub fn encode_rgba(width: usize, height: usize, rgba: &[u8]) -> Result<InlineIma
 /// egui-winit consumes Cmd/Ctrl+V even when no text exists. Its key release
 /// still arrives. Turn that into a paste request, without duplicating a
 /// text paste already reported on key down.
+#[cfg(feature = "legacy")]
 #[derive(Default)]
 pub struct PasteInput {
     reported: bool,
     command: bool,
 }
 
+#[cfg(feature = "legacy")]
 impl PasteInput {
     pub fn prepare(&mut self, input: &mut egui::RawInput) {
         let pasted = input
@@ -122,6 +124,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "legacy")]
     fn image_only_paste_is_reported_and_text_paste_is_not_duplicated() {
         let release = egui::Event::Key {
             key: egui::Key::V,
@@ -154,6 +157,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "legacy")]
     fn menu_paste_does_not_suppress_the_next_image_only_shortcut() {
         let mut bridge = PasteInput::default();
         let mut menu = egui::RawInput {

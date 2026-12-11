@@ -2,12 +2,12 @@
 
 Wren follows the architecture of [Spotifast](https://github.com/crmne/spotifast)
 and [ZapFast](https://github.com/crmne/zapfast). It is one native process with
-a window drawn by egui, a background runtime that does all I/O, and
+a window drawn by Rune, a background runtime that does all I/O, and
 one-directional data flow between them.
 
 ```
                          ┌─────────────────────────── interface thread ───────────────────────────┐
-  input ──► egui frame ──► ui/* views ──(read)── App state ◄──(apply)── Action queue ◄──(push)── ui/*
+  input ──► Rune frame ──► Rune views ──(read)── App state ◄──(apply)── Action queue ◄──(push)── view
                          │                         ▲                                                │
                          │                   Event │ (drained each frame)            Command │      │
                          └─────────────────────────┼─────────────────────────────────────────┼──────┘
@@ -20,14 +20,14 @@ one-directional data flow between them.
 
 ## Rules
 
-1. **Views draw and emit actions.** `src/ui/` reads `App` and pushes
-   `model::Action`s. `App::apply` runs them after the frame. A view may only
+1. **Views draw and emit actions.** `src/desktop_ui/` reads `App` and pushes
+   `model::Action`s. `App::apply` runs them from event handlers. A view may only
    change its own scratch state (the composer text, a filter), never shared
    state it is drawing from.
 2. **The interface thread never waits.** Every network and disk operation
    runs on the backend's tokio runtime (`src/backend/worker.rs`). The two
    sides exchange `backend::Command` and `backend::Event` over channels. Each
-   event wakes the window through `fastframe_shell::Waker`. Nothing repaints
+   event wakes the window through `backend::Waker`. Nothing repaints
    without input or an event, so an idle Wren draws no frames.
 3. **Optimistic and cached.** A sent message, a reaction or an edit appears
    at once, marked *Sending* where it matters. Graph's answer reconciles it.
@@ -39,9 +39,8 @@ one-directional data flow between them.
    Windows and Linux. Platform pieces come from fastframe crates or sit
    in `#[cfg(target_os = …)]` blocks.
 
-`fastframe-titlebar` handles macOS header presses and traffic-light alignment.
-Windows and Linux retain their native window frames; `ui/widgets.rs` handles
-dragging and double-clicking the headers inside those frames.
+Rune manages the native window and title bar. The desktop entry point
+attaches the tray and window callbacks and releases GPU resources on close.
 
 ## Accounts
 
@@ -58,10 +57,10 @@ account already open is retired.
 
 | Module | Role |
 |---|---|
-| `main.rs` | CLI, logging, single instance, tray, the eframe window and the window shell (`fastframe-shell`), screenshot mode |
+| `desktop.rs` | CLI, logging, single instance, tray, Rune window, screenshot mode |
 | `app.rs` | `App` state, event handling, the action reducer, optimistic sends, message merging |
 | `model.rs` | Wren's own types (`Chat`, `Message`, `Team`, `Channel`, `Meeting`, `Presence`, `Action`, …) |
-| `ui/` | Views: Rune workspace, sidebar navigation, chat list, teams tree, conversation (virtualized history, composer, threads), calendar, calls, welcome/sign-in, overlays (⌘K switcher, settings, shortcuts), widgets, rich text |
+| `desktop_ui/` | Views: Rune workspace, sidebar navigation, chat list, teams tree, conversation (virtualized history, composer, threads), calendar, calls, welcome/sign-in, overlays (⌘K switcher, settings, shortcuts), widgets, rich text |
 | `html.rs` | Teams HTML → `RichText` (a tolerant tokenizer, no browser engine) and composer markdown → HTML |
 | `backend.rs`, `backend/worker.rs` | The runtime thread, `Command`/`Event`, and the worker's tasks |
 | `auth/` | Entra ID: PKCE authorize URL, loopback listener, token endpoint (code, refresh, device code), `Session` with refresh-token rotation |
@@ -72,7 +71,7 @@ account already open is retired.
 | `calling/` | Calls in Teams on the web: finding Edge and Chrome and starting their app windows (`browser.rs`), docking geometry (`dock.rs`), the call session behind the call bar (`session.rs`); the app side is in `app/calls.rs` ([calling.md](calling.md)) |
 | `realtime.rs` | Push updates: relay WebSocket, Graph subscription lifecycle, notification parsing (experimental) |
 | `relay/` (crate `wren-relay`) | The self-hostable relay: validation handshake and forwarding of Graph notifications |
-| `theme.rs` | Palettes (fastframe-theme compatible), visuals, type scale, Lucide icon table |
+| `desktop_ui.rs` | Rune lifecycle, theme, input, image handles and shared widgets |
 | `platform.rs` | App icon rasterization, tray item, single-instance slot |
 | `notify.rs` | Desktop notifications |
 | `demo.rs` | Offline sample data |
@@ -92,45 +91,20 @@ Signing out deletes that account's refresh token and folder.
 
 ## Rendering and performance
 
-- **Workspace layout.** `ui::workspace` stores a fixed flex tree in
-  `rune-taffy`. Resizing the window or dragging the sidebar divider recomputes
-  the regions. The view reuses the resulting rectangles between changes,
-  including while messages arrive. The visible sidebar shrinks to leave room
-  for chat without changing the saved width. `rune-core` supplies spacing,
-  corner radii and gamut-mapped OKLCH avatar colours. These two crates use
-  neither Rune's event loop nor its GPU renderer. The existing egui widgets
-  continue to use one GL surface, AccessKit and the fastframe winit fork.
+Rune owns the window, layout, drawing, accessibility and text input. macOS
+uses Metal. The app wakes for input, backend events and scheduled deadlines.
+View state holds a compact filtered index into the chat list. Rune builds
+visible rows in lists and history using `virtual_rows`. History invalidation
+uses the active account, conversation and a revision counter. Below 760
+points the list and the conversation occupy the same space in turn.
 
-- **Shared text fields.** `ui::widgets::text_field` applies input padding and
-  the same font to placeholder and entered text, so empty and filled search
-  fields keep the same height. Settings and sign-in reuse it for their fields.
-- **glow** (OpenGL) renderer, the same as Spotifast and ZapFast. It keeps the
-  binary small (15 MB release on macOS arm64).
-- The egui and winit forks shared by the crmne apps carry fixes that matter
-  for an idle client, most importantly egui's busy-loop fix.
-- **Virtualized lists.** The chat list uses fixed-height rows
-  (`ScrollArea::show_rows`). The message history keeps a height per message,
-  uses a prefix-sum index with 35% of a viewport of overscan (at least 180 points) on each side,
-  and estimates the rest. Unchanged frames avoid scanning the full history.
-  RAM retains at most 12 conversations and 2,000 inactive messages and replies,
-  except conversations with unsent messages or replies. The active history
-  stays intact; evicted histories reopen from SQLite. Drafts stay separate.
-- **One galley per paragraph.** Message text is laid out once per frame as
-  selectable labels. Links are found from the galley's character positions,
-  with no per-word widgets.
-- **Lazy media.** Avatars and inline images are fetched only when drawn on
-  screen, a few at a time. Photos are cached for a week. Encoded Graph images
-  have a 128 MiB disk cache per account, so RAM eviction does not force a
-  download. One worker decodes local image bytes. Encoded sources and inactive
-  thumbnail textures each have a 16 MiB RAM budget; visible thumbnails can
-  exceed that budget. Full-resolution textures live only while previewed.
-  CPU pixels are released after upload. Draft and pending-send PNGs remain
-  available independently of the image cache.
-- **Event-driven rendering.** Loading indicators are static. Native frames
-  have a ceiling at the display refresh rate even when OpenGL vsync does not
-  block. The ceiling never schedules a repaint.
-- **Script fonts on demand.** The normal platform font loads at startup.
-  Visible text missing a glyph triggers a worker to load the existing script
-  fallbacks, then wakes the window and invalidates history height estimates.
+The view requests photos as they enter the viewport. It retains up to 80
+image handles, including at most eight larger previews. The image cache
+loads scaled images asynchronously. Messages cannot cause automatic
+downloads from third-party servers.
+
+The previous client builds separately from `legacy/Cargo.toml`. Its
+renderer, window shell and UI tests stay out of the Rune dependency graph.
+For measurements and the scroll probe, see [performance.md](performance.md).
 
 App-wide update work uses a separate backend handle, so downloads survive account switching and sign-out. `updates.rs` configures fastframe-update and its pinned publisher key. All checks, downloads, helper handoffs and startup receipts run off the UI thread. `clipboard.rs` reads and PNG-encodes images on a blocking backend task only after a composer paste action; the image bytes stay in the draft and pending-send record until Graph accepts the message.

@@ -1,12 +1,13 @@
 [package]
+autobins = false
 name = "wren"
-version = "0.2.0"
+version = "0.3.2"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
-description = "A fast, native Microsoft Teams client built with Rust and egui"
+description = "A fast, native Microsoft Teams client built with Rust and Rune"
 repository = "https://github.com/MaxTheTurtle0/wren"
-keywords = ["teams", "microsoft-graph", "chat", "egui", "messaging"]
+keywords = ["teams", "microsoft-graph", "chat", "rune", "messaging"]
 categories = ["gui"]
 default-run = "wren"
 
@@ -19,7 +20,8 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "wren"
-path = "src/main.rs"
+path = "src/desktop.rs"
+
 
 [dependencies]
 anyhow = "1"
@@ -31,56 +33,24 @@ log = "0.4"
 directories = "6"
 jiff = "0.2"
 
-# Rune's retained flex layout and perceptual colour system. Use its window-free
-# crates so fastframe keeps its patched winit, accessibility and single GL context.
-rune-taffy = { git = "https://github.com/anomalyco/rune", rev = "a3d22704955a04a2370a45e048ce2f0e844e6039" }
-rune-core = { git = "https://github.com/anomalyco/rune", rev = "a3d22704955a04a2370a45e048ce2f0e844e6039", default-features = false }
-
-# Native widgets and painting. glow keeps the binary and dependency tree small; wgpu
-# is not needed for a 2D messaging client. AccessKit connects egui's widgets
-# to the platform's screen readers.
-eframe = { version = "0.36", default-features = false, features = ["accesskit", "glow", "default_fonts", "wayland", "x11", "persistence"] }
-egui = "0.36"
-# SVG icons and decoded avatars/inline images.
-egui_extras = { version = "0.36", features = ["image", "svg"] }
+# Rune owns the native window, input, accessibility, text, layout and GPU renderer.
+# Omit media playback, web, PDF preview and spell checking.
+rune = { git = "https://github.com/anomalyco/rune", rev = "a3d22704955a04a2370a45e048ce2f0e844e6039", default-features = false, features = ["tooling", "embedded-fonts", "accessibility", "x11", "metal-backend", "png", "svg", "wayland-csd-frame", "wayland-csd-title"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif"] }
-# Rasterizes the SVG logo for the window, tray and dock icons. Already
-# compiled for egui_extras' SVG support, so it adds no code to the build.
+# Rasterizes the SVG logo for platform icons.
 resvg = { version = "0.45", default-features = false }
 
-# Shared foundation of the crmne egui apps (github.com/crmne/fastframe).
-# Keep every crate on the same revision, including internal dependencies.
-# Interface font (the platform's own, Inter where there is none) and installed
-# fonts for other scripts.
-fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
-# Follows the desktop's hinting and glyph coverage.
-fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
-# The icons! table, a loader that survives reduce_texture_memory, Lucide icons.
-fastframe-icons = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
-# Colour emoji in the platform's own style, drawn off the interface thread.
-fastframe-emoji = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
-# Palette files and the shared presets (Catppuccin, Nord, Tokyo Night, ...).
-fastframe-theme = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
 # Logs to stderr and a per-run file, records panics without their payload.
 fastframe-log = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
 # Tray item: StatusNotifier on Linux, notification area on Windows, menu bar
 # on macOS.
 fastframe-tray = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
-# Keeps Wren running (sync, notifications) with the window closed. Its
-# fastframe-file dependency detects durable writes on the interface thread.
-fastframe-shell = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
-# macOS header dragging, double-click actions and traffic lights; replaces
-# fastframe-macos, which was removed in v0.6.0.
-fastframe-titlebar = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
 # One running copy per user; a second launch hands its request over.
 fastframe-instance = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
-# Platform-like wheel step and Linux touchpad glide.
-fastframe-scroll = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0" }
 # The shared updater already used by the other fastframe apps: verified
 # downloads, platform installation checks, restart handoff and rollback.
 fastframe-update = { git = "https://github.com/crmne/fastframe", tag = "v0.6.0", features = ["reqwest"] }
-# egui already uses arboard, but exposes only text paste. Read clipboard
-# images on the backend and send them as Graph hosted content.
+# Read clipboard images on the backend for Graph hosted content.
 arboard = { version = "3.6", features = ["wayland-data-control"] }
 
 # Network and background work. The runtime lives on its own thread
@@ -106,7 +76,7 @@ notify-rust = { version = "4", default-features = false, features = ["z"] }
 # file dialog, the desktop portal on Linux), as ZapFast uses it.
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
 # QR codes of meeting links, to join on a phone (Nayuki's reference
-# implementation: MIT, no dependencies). Drawn as egui rectangles.
+# implementation: MIT, no dependencies). Drawn using Rune pixels.
 qrcodegen = "1.8"
 # Unicode grapheme handling for avatars' initials and text truncation.
 unicode-segmentation = "1"
@@ -120,6 +90,9 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 keyring-core = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+# Resolve the user's default HTTPS application before handing off OAuth.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSWorkspace"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSBundle", "NSString", "NSURL"] }
 apple-native-keyring-store = { version = "1.0.2", features = ["keychain"] }
 
 [target.'cfg(windows)'.dependencies]
@@ -151,28 +124,16 @@ codegen-units = 1
 strip = true
 panic = "abort"
 
-# Immediate-mode layout and image decoding are too slow at opt-level 0 to
-# develop against. Keep dependencies optimized; the app crate stays
-# incremental.
-[profile.dev.package."*"]
-opt-level = 2
+[profile.dev]
+debug = 0
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("legacy"))'] }
+
+# Use the platform, text and shader fixes shipped with this Rune revision.
 [patch.crates-io]
-# crmne/egui apps-0.36 and crmne/winit apps-0.30, shared with Spotifast,
-# ZapFast, RekordFlash and TonePush: egui 0.36.1 with egui's busy-loop fix
-# (emilk/egui#8398, idle CPU), Wayland frame pacing by compositor callbacks
-# (emilk/egui#8631), a compatibility-profile GL fallback for old Windows
-# drivers (emilk/egui#8655), and window size persistence at any zoom
-# (emilk/egui#8656). Every egui crate comes from the same revision so they
-# share one emath and epaint; move egui and winit together. Drop these once
-# upstream releases carry the fixes. See fastframe's README for the table.
-ecolor = { git = "https://github.com/crmne/egui", rev = "ba6790fe7cf46e58e8d27ce1524cbfdee745e938" }
-eframe = { git = "https://github.com/crmne/egui", rev = "ba6790fe7cf46e58e8d27ce1524cbfdee745e938" }
-egui = { git = "https://github.com/crmne/egui", rev = "ba6790fe7cf46e58e8d27ce1524cbfdee745e938" }
-egui-winit = { git = "https://github.com/crmne/egui", rev = "ba6790fe7cf46e58e8d27ce1524cbfdee745e938" }
-egui_extras = { git = "https://github.com/crmne/egui", rev = "ba6790fe7cf46e58e8d27ce1524cbfdee745e938" }
-egui_glow = { git = "https://github.com/crmne/egui", rev = "ba6790fe7cf46e58e8d27ce1524cbfdee745e938" }
-emath = { git = "https://github.com/crmne/egui", rev = "ba6790fe7cf46e58e8d27ce1524cbfdee745e938" }
-epaint = { git = "https://github.com/crmne/egui", rev = "ba6790fe7cf46e58e8d27ce1524cbfdee745e938" }
-epaint_default_fonts = { git = "https://github.com/crmne/egui", rev = "ba6790fe7cf46e58e8d27ce1524cbfdee745e938" }
-winit = { git = "https://github.com/crmne/winit", rev = "ed7caa9023f10b397f5b6ec8284a840cbd8a6f65" }
+winit = { git = "https://github.com/anomalyco/rune", rev = "a3d22704955a04a2370a45e048ce2f0e844e6039" }
+sctk-adwaita = { git = "https://github.com/anomalyco/rune", rev = "a3d22704955a04a2370a45e048ce2f0e844e6039" }
+parley_engine = { git = "https://github.com/anomalyco/rune", rev = "a3d22704955a04a2370a45e048ce2f0e844e6039" }
+naga = { git = "https://github.com/anomalyco/rune", rev = "a3d22704955a04a2370a45e048ce2f0e844e6039" }
+wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "a3d22704955a04a2370a45e048ce2f0e844e6039" }

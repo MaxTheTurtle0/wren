@@ -1,9 +1,10 @@
 //! Calls in Teams on the web: opening them, docking Wren beside the call
 //! window, and the call session behind the call bar (docs/calling.md).
 
+#[cfg(feature = "legacy")]
 use egui::{ViewportCommand, pos2, vec2};
 
-use super::{App, Overlay};
+use super::{App, Overlay, UiContext};
 use crate::backend::Command;
 use crate::calling::browser::{self, Browser, BrowserProfile, Placement};
 use crate::calling::dock;
@@ -14,14 +15,20 @@ use crate::model::{Action, Chat, ChatKind, ConversationId, Section, ToastKind};
 /// Wren's window before it docked, to restore afterwards.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Docked {
+    #[cfg(feature = "legacy")]
     position: Option<egui::Pos2>,
+    #[cfg(feature = "legacy")]
     inner: egui::Vec2,
+    #[cfg(feature = "legacy")]
     maximized: bool,
+    #[cfg(not(feature = "legacy"))]
+    previous: Option<dock::Frame>,
     /// Where the call window was asked to open.
     pub call: Placement,
 }
 
 /// The smallest window Wren allows, except while docked.
+#[cfg(feature = "legacy")]
 const MIN_SIZE: egui::Vec2 = vec2(720.0, 480.0);
 
 impl App {
@@ -81,7 +88,7 @@ impl App {
         }
     }
 
-    pub(super) fn join_meeting(&mut self, url: String, ctx: &egui::Context) {
+    pub(super) fn join_meeting(&mut self, url: String, ctx: &UiContext) {
         if !crate::calling::is_teams_link(&url) {
             self.toast(ToastKind::Error, "That is not a Microsoft Teams link.");
             return;
@@ -106,7 +113,7 @@ impl App {
         self.open_call(target, url, None, ctx);
     }
 
-    pub(super) fn start_call(&mut self, users: Vec<String>, video: bool, ctx: &egui::Context) {
+    pub(super) fn start_call(&mut self, users: Vec<String>, video: bool, ctx: &UiContext) {
         let Some(link) = crate::calling::call_link(&users, video) else {
             self.toast(
                 ToastKind::Error,
@@ -168,7 +175,7 @@ impl App {
         target: CallTarget,
         url: String,
         chat: Option<ConversationId>,
-        ctx: &egui::Context,
+        ctx: &UiContext,
     ) {
         // The same meeting again: bring it forward rather than join twice.
         if let Some(call) = &self.call
@@ -315,7 +322,7 @@ impl App {
     }
 
     /// Moves the call past its deadlines; once a frame.
-    pub(super) fn tick_call(&mut self, ctx: &egui::Context) {
+    pub(super) fn tick_call(&mut self, ctx: &UiContext) {
         let Some(call) = &mut self.call else { return };
         let now = crate::time::now();
         let next = call.advance(now);
@@ -332,7 +339,7 @@ impl App {
         }
     }
 
-    pub(super) fn end_call(&mut self, ctx: &egui::Context) {
+    pub(super) fn end_call(&mut self, ctx: &UiContext) {
         self.call = None;
         self.undock(ctx);
     }
@@ -378,7 +385,8 @@ impl App {
     /// Moves Wren into a narrow panel on the right of its frame and returns
     /// where the call window should go, or `None` when it cannot dock
     /// (unknown position on Wayland, full screen, a small window).
-    pub(super) fn dock(&mut self, ctx: &egui::Context) -> Option<Placement> {
+    #[cfg(feature = "legacy")]
+    pub(super) fn dock(&mut self, ctx: &UiContext) -> Option<Placement> {
         if let Some(docked) = self.docked {
             return Some(docked.call);
         }
@@ -432,7 +440,8 @@ impl App {
     }
 
     /// Puts Wren's window back where it was before docking.
-    pub(super) fn undock(&mut self, ctx: &egui::Context) {
+    #[cfg(feature = "legacy")]
+    pub(super) fn undock(&mut self, ctx: &UiContext) {
         let Some(docked) = self.docked.take() else {
             return;
         };
@@ -446,11 +455,36 @@ impl App {
         }
     }
 
+    #[cfg(not(feature = "legacy"))]
+    pub(super) fn dock(&mut self, ctx: &UiContext) -> Option<Placement> {
+        if let Some(docked) = self.docked {
+            return Some(docked.call);
+        }
+        let frame = ctx.frame?;
+        let plan = dock::plan(frame)?;
+        self.docked = Some(Docked {
+            previous: Some(frame),
+            call: plan.call,
+        });
+        ctx.move_to.set(Some(plan.wren));
+        Some(plan.call)
+    }
+    #[cfg(not(feature = "legacy"))]
+    pub(super) fn undock(&mut self, ctx: &UiContext) {
+        if let Some(docked) = self.docked.take() {
+            ctx.move_to.set(docked.previous);
+        }
+    }
     /// For tests and screenshots: the docked layout without moving a window.
     pub fn pretend_docked(&mut self) {
         self.docked = Some(Docked {
+            #[cfg(feature = "legacy")]
             position: None,
+            #[cfg(not(feature = "legacy"))]
+            previous: None,
+            #[cfg(feature = "legacy")]
             inner: MIN_SIZE,
+            #[cfg(feature = "legacy")]
             maximized: false,
             call: Placement {
                 x: 0,
@@ -542,7 +576,7 @@ mod tests {
     #[test]
     fn presence_ends_a_call_after_the_grace_period() {
         let (mut app, _dir) = demo();
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         app.join_meeting(UNKNOWN.into(), &ctx);
         app.pretend_docked();
         // The demo treats the call as live at once.
@@ -579,7 +613,7 @@ mod tests {
     #[test]
     fn a_meeting_chat_found_later_is_shown_beside_the_call() {
         let (mut app, _dir) = demo();
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         app.join_meeting(UNKNOWN.into(), &ctx);
         assert_eq!(app.call.as_ref().unwrap().lookup, ChatLookup::NotFound);
         assert_eq!(app.call.as_ref().unwrap().title(), "Meeting");
@@ -611,7 +645,7 @@ mod tests {
     #[test]
     fn calls_started_from_a_chat_follow_that_chat() {
         let (mut app, _dir) = demo();
-        let ctx = egui::Context::default();
+        let ctx = UiContext::default();
         let me = app.me().to_owned();
         let chat = app
             .chats

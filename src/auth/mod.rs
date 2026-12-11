@@ -188,7 +188,6 @@ pub fn begin_browser(
     port: u16,
     extra_scopes: &[String],
     login_hint: Option<&str>,
-    prompt_consent: bool,
 ) -> BrowserFlow {
     // RFC 7636: 43 to 128 characters. 48 random bytes give 64.
     let verifier = random_token(48);
@@ -208,9 +207,9 @@ pub fn begin_browser(
         url.push_str("&login_hint=");
         url.push_str(&urlencoding::encode(hint));
     }
-    if prompt_consent {
-        url.push_str("&prompt=consent");
-    } else {
+    // Ask Microsoft to evaluate incremental consent for the signed-in
+    // account. Forcing consent would also re-prompt for prior grants.
+    if login_hint.is_none() {
         url.push_str("&prompt=select_account");
     }
     BrowserFlow {
@@ -265,7 +264,7 @@ mod tests {
 
     #[test]
     fn verifiers_are_long_enough_and_url_safe() {
-        let flow = begin_browser(&AuthConfig::new("id", ""), 51234, &[], None, false);
+        let flow = begin_browser(&AuthConfig::new("id", ""), 51234, &[], None);
         assert!((43..=128).contains(&flow.verifier.len()));
         assert!(
             flow.verifier
@@ -274,7 +273,7 @@ mod tests {
         );
         assert_ne!(
             flow.verifier,
-            begin_browser(&AuthConfig::new("id", ""), 1, &[], None, false).verifier
+            begin_browser(&AuthConfig::new("id", ""), 1, &[], None).verifier
         );
     }
 
@@ -286,7 +285,6 @@ mod tests {
             51234,
             &["ChannelMessage.Read.All".into()],
             Some("ada@contoso.com"),
-            false,
         );
         assert!(
             flow.url.starts_with(
@@ -305,6 +303,7 @@ mod tests {
         assert!(flow.url.contains("offline_access"));
         assert!(flow.url.contains("ChannelMessage.Read.All"));
         assert!(flow.url.contains("login_hint=ada%40contoso.com"));
+        assert!(!flow.url.contains("&prompt="));
         assert!(!flow.url.contains(&flow.verifier));
     }
 

@@ -44,6 +44,7 @@ fn tray_template_rgba(size: usize) -> Vec<u8> {
     rasterize(TRAY_SVG, size)
 }
 
+#[cfg(feature = "legacy")]
 pub fn window_icon() -> egui::IconData {
     let size = 256;
     egui::IconData {

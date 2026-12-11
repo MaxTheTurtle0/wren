@@ -21,21 +21,21 @@ metadata alone does not describe every embedded asset's license.
 
 | Work | Licence | Where |
 |---|---|---|
-| [Lucide](https://lucide.dev) icons (some derived from Feather) | ISC (Feather: MIT) | `assets/icons/`, and the shared icons compiled in from fastframe-icons. Notice: [assets/icons/LICENSE.txt](assets/icons/LICENSE.txt) |
-| [Inter](https://rsms.me/inter/) typeface, bundled by fastframe-fonts | SIL Open Font License 1.1 | [assets/fonts/Inter-LICENSE.txt](assets/fonts/Inter-LICENSE.txt) |
-| Hack, bundled by egui | MIT, Bitstream Vera; DejaVu contributions public domain | [licenses/fonts/Hack-Regular.txt](licenses/fonts/Hack-Regular.txt) |
-| Noto Emoji, bundled by egui | SIL Open Font License 1.1 | [licenses/fonts/NotoEmoji-OFL.txt](licenses/fonts/NotoEmoji-OFL.txt) |
-| Ubuntu Light, bundled by egui | Ubuntu Font Licence 1.0 | [licenses/fonts/Ubuntu-UFL.txt](licenses/fonts/Ubuntu-UFL.txt) |
-| emoji-icon-font, bundled by egui | MIT | [licenses/fonts/emoji-icon-font-MIT.txt](licenses/fonts/emoji-icon-font-MIT.txt) |
-| [Rune](https://github.com/anomalyco/rune) core, motion and retained layout | MIT | Cargo dependencies |
+| [Lucide](https://lucide.dev) icons (some derived from Feather) | ISC (Feather: MIT) | `assets/icons/`, see [assets/icons/LICENSE.txt](assets/icons/LICENSE.txt) |
+| [Inter](https://rsms.me/inter/) typeface, bundled by Rune | SIL Open Font License 1.1 | [assets/fonts/Inter-LICENSE.txt](assets/fonts/Inter-LICENSE.txt) |
+| Hack, legacy client only | MIT, Bitstream Vera; DejaVu contributions public domain | [licenses/fonts/Hack-Regular.txt](licenses/fonts/Hack-Regular.txt) |
+| Noto Emoji, legacy client only | SIL Open Font License 1.1 | [licenses/fonts/NotoEmoji-OFL.txt](licenses/fonts/NotoEmoji-OFL.txt) |
+| Ubuntu Light, legacy client only | Ubuntu Font Licence 1.0 | [licenses/fonts/Ubuntu-UFL.txt](licenses/fonts/Ubuntu-UFL.txt) |
+| emoji-icon-font, legacy client only | MIT | [licenses/fonts/emoji-icon-font-MIT.txt](licenses/fonts/emoji-icon-font-MIT.txt) |
+| [Rune](https://github.com/anomalyco/rune) native UI | MIT | Cargo dependencies and [Rune asset notices](packaging/rune-notices.md) |
 | [fastframe](https://github.com/crmne/fastframe) crates | MIT | Cargo dependencies |
-| [egui / eframe](https://github.com/emilk/egui) (crmne/egui fork) and [winit](https://github.com/rust-windowing/winit) (crmne/winit fork) | MIT or Apache-2.0 | Cargo dependencies |
+| [egui / eframe](https://github.com/emilk/egui) (crmne/egui fork) and [winit](https://github.com/rust-windowing/winit) (crmne/winit fork) | MIT or Apache-2.0 | Legacy client only |
 | [SQLite](https://sqlite.org) via rusqlite's bundled build | Public domain | Compiled into the binary |
 | Other Rust crates | See the selected license for each crate | [licenses/dependencies.txt](licenses/dependencies.txt) |
 
 Regenerate the notices after dependency changes with
-`packaging/generate-notices.sh`. It uses cargo-about 0.9.2 and copies the
-supplemental font notices verbatim from the pinned egui source. CI and the
+`packaging/generate-notices.sh`. It uses cargo-about 0.9.2 and retains the
+legacy font notices. Rune asset notices come from the pinned Rune revision. CI and the
 release workflow reject stale notices. No license generator is needed to
 read the notices or install a binary. `wren --licenses` and
 `wren-relay --licenses` print the complete embedded notice set without opening

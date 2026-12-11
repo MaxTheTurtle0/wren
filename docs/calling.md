@@ -51,8 +51,9 @@ Calls started elsewhere can also appear when your presence indicates a call.
 
 ## Sign-in and privacy
 
-Wren opens its Microsoft sign-in in the selected call browser and profile.
-Teams on the web then uses that browser's Microsoft session. Tenant policy
+On macOS Wren uses the default browser for Microsoft sign-in unless a
+separate account profile is selected. Other platforms try the selected
+call browser first. Teams on the web uses the call browser's own session. Tenant policy
 and multiple signed-in accounts can still require an account picker or a
 new sign-in. Wren never passes its tokens to Teams or reads browser cookies.
 

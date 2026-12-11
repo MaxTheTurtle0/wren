@@ -1,0 +1,1031 @@
+use super::*;
+pub(super) fn sidebar(s: &State, t: Theme, width: f32) -> El {
+    let a = &s.app;
+    let mut nav = row().w_full().gap(3.);
+    for (section, i, name) in [
+        (Section::Chats, &MESSAGE_CIRCLE, "Chats"),
+        (Section::Teams, &USERS, "Teams"),
+        (Section::Calendar, &CALENDAR, "Calendar"),
+        (Section::Calls, &PHONE, "Calls"),
+    ] {
+        let active = section == a.section;
+        let ink = if active { t.fg } else { t.muted };
+        nav = nav.child(
+            col()
+                .key(name)
+                .role("button")
+                .focusable(true)
+                .label(name)
+                .w(0.)
+                .grow(1.)
+                .h(58.)
+                .center()
+                .gap(6.)
+                .radius(9.)
+                .fill(if active { t.active } else { t.rail })
+                .hover_fill(t.hover)
+                .child(glyph(i, 18., if active { t.accent } else { ink }))
+                .child(line(name, 11., 500., ink))
+                .on_press(move |s: &mut State| s.action(Action::Navigate(section))),
+        );
+    }
+    let head = col()
+        .px(14.)
+        .py(12.)
+        .gap(14.)
+        .child(
+            row()
+                .center_y()
+                .h(34.)
+                .gap(8.)
+                .child(label_text("Wren", 20., 600., t.fg))
+                .child(space())
+                .child(
+                    t.tool(&SEARCH, "Search messages", Action::OpenSwitcher)
+                        .key("search"),
+                )
+                .child(
+                    t.tool(&SQUARE_PEN, "New chat", Action::OpenNewChat)
+                        .key("new-chat"),
+                ),
+        )
+        .child(nav);
+    let list = match a.section {
+        Section::Chats => chats(s, t),
+        Section::Teams => teams(s, t),
+        Section::Calendar => calendar(s, t),
+        Section::Calls => calls(s, t),
+    };
+    col()
+        .w(width)
+        .h_full()
+        .fill(t.rail)
+        .child(head)
+        .child(list)
+        .child(divider(t))
+        .child(
+            row()
+                .center_y()
+                .px(14.)
+                .h(68.)
+                .gap(10.)
+                .on_press(|s: &mut State| s.action(Action::OpenSettings))
+                .child(t.avatar(s, &a.label(), Some(a.me()), 34.))
+                .child(
+                    col()
+                        .w(0.)
+                        .grow(1.)
+                        .gap(3.)
+                        .child(line(a.label(), 13., 600., t.fg))
+                        .child(line(
+                            if a.demo {
+                                "Offline demo".into()
+                            } else {
+                                a.my_presence
+                                    .as_ref()
+                                    .map(Presence::describe)
+                                    .unwrap_or_else(|| a.username())
+                            },
+                            12.,
+                            400.,
+                            t.muted,
+                        )),
+                )
+                .child(t.tool(&REFRESH_CW, "Refresh", Action::Refresh))
+                .child(
+                    t.tool(&SETTINGS, "Settings", Action::OpenSettings)
+                        .key("settings"),
+                ),
+        )
+}
+fn chats(s: &State, t: Theme) -> El {
+    let mut tabs = row().gap(3.).center_y();
+    for (tab, name) in [
+        (Tab::All, "All"),
+        (Tab::Unread, "Unread"),
+        (Tab::Groups, "Groups"),
+    ] {
+        let active = s.app.chat_tab == tab;
+        tabs = tabs.child(
+            t.control(name)
+                .key(name)
+                .h(28.)
+                .px(11.)
+                .fill(if active { t.active } else { t.rail })
+                .child(line(name, 12., 500., if active { t.fg } else { t.muted }))
+                .on_press(move |s: &mut State| {
+                    s.app.chat_tab = tab;
+                    s.index();
+                }),
+        );
+    }
+    let rows = col()
+        .w_full()
+        .key("chat-rows")
+        .gap(2.)
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(
+            s.chat_indices.len(),
+            64.,
+            |s: &State, n| format!("c-{}", s.app.chats[s.chat_indices[n]].id).into(),
+            move |s: &State, n| chat_row(s, t, &s.app.chats[s.chat_indices[n]]),
+        );
+    col()
+        .grow(1.)
+        .h(0.)
+        .child(
+            col()
+                .px(14.)
+                .py(8.)
+                .gap(10.)
+                .child(t.field(s, "filter", "Filter chats", |f| &mut f.filter))
+                .child(tabs),
+        )
+        .child(
+            scroller("chat-list").px(8.).child(rows).children(
+                s.chat_indices
+                    .is_empty()
+                    .then(|| label_text("No matching chats", 13., 400., t.muted).padding(14.)),
+            ),
+        )
+}
+fn chat_row(s: &State, t: Theme, c: &Chat) -> El {
+    let a = &s.app;
+    let title = c.title(a.me());
+    let id = ConversationId::Chat(c.id.clone());
+    let active = a.open.as_ref() == Some(&id);
+    let unread = c.is_unread(a.me());
+    let preview = c
+        .preview
+        .as_ref()
+        .map(|p| p.text.replace('\n', " "))
+        .unwrap_or_default();
+    row()
+        .w_full()
+        .h(64.)
+        .radius(9.)
+        .px(11.)
+        .center_y()
+        .gap(11.)
+        .role("button")
+        .label(&title)
+        .focusable(true)
+        .fill(if active { t.active } else { t.rail })
+        .hover_fill(t.hover)
+        .child(t.avatar(s, &title, c.peer(a.me()).map(|m| m.user_id.as_str()), 38.))
+        .child(
+            col()
+                .w(0.)
+                .grow(1.)
+                .gap(5.)
+                .child(
+                    row()
+                        .gap(7.)
+                        .center_y()
+                        .child(
+                            line(title, 14., if unread { 600. } else { 500. }, t.fg)
+                                .w(0.)
+                                .grow(1.),
+                        )
+                        .child(line(
+                            time::short_label(c.activity(), s.current_day),
+                            11.,
+                            400.,
+                            if unread { t.accent } else { t.muted },
+                        )),
+                )
+                .child(
+                    row()
+                        .center_y()
+                        .gap(7.)
+                        .child(
+                            line(preview, 13., 400., if unread { t.fg } else { t.muted })
+                                .w(0.)
+                                .grow(1.),
+                        )
+                        .children(unread.then(|| el().size(7., 7.).radius(4.).fill(t.accent))),
+                ),
+        )
+        .on_press(move |s: &mut State| s.action(Action::OpenConversation(id.clone())))
+}
+fn teams(s: &State, t: Theme) -> El {
+    let mut list = scroller("teams").px(10.).gap(4.);
+    for team in &s.app.teams {
+        let id = team.id.clone();
+        let expanded = s.app.expanded_teams.contains(&id);
+        list = list.child(
+            row()
+                .h(40.)
+                .center_y()
+                .gap(9.)
+                .px(10.)
+                .hover_fill(t.hover)
+                .radius(7.)
+                .child(glyph(&USERS, 16., t.muted))
+                .child(line(&team.name, 14., 600., t.fg).grow(1.))
+                .on_press(move |s: &mut State| s.action(Action::ToggleTeam(id.clone()))),
+        );
+        if expanded && let Some(items) = s.app.channels.get(&team.id) {
+            for c in items {
+                let id = ConversationId::Channel {
+                    team: team.id.clone(),
+                    channel: c.id.clone(),
+                };
+                list = list.child(
+                    row()
+                        .h(36.)
+                        .px(22.)
+                        .center_y()
+                        .radius(7.)
+                        .gap(8.)
+                        .fill(if s.app.open.as_ref() == Some(&id) {
+                            t.active
+                        } else {
+                            t.rail
+                        })
+                        .hover_fill(t.hover)
+                        .child(glyph(&HASH, 15., t.muted))
+                        .child(line(&c.name, 13., 400., t.fg))
+                        .on_press(move |s: &mut State| {
+                            s.action(Action::OpenConversation(id.clone()))
+                        }),
+                );
+            }
+        }
+    }
+    list
+}
+fn calendar(s: &State, t: Theme) -> El {
+    let mut list = scroller("calendar").px(10.).gap(5.);
+    let mut day = None;
+    for m in &s.app.meetings {
+        if day != Some(time::day_key(m.start)) {
+            day = Some(time::day_key(m.start));
+            list = list.child(
+                line(time::day_label(m.start, s.current_day), 12., 500., t.muted).padding(10.),
+            );
+        }
+        let id = m.id.clone();
+        list = list.child(
+            col()
+                .radius(8.)
+                .padding(11.)
+                .gap(5.)
+                .hover_fill(t.hover)
+                .fill(if s.app.selected_meeting.as_ref() == Some(&id) {
+                    t.active
+                } else {
+                    t.field
+                })
+                .child(line(&m.subject, 14., 500., t.fg))
+                .child(line(
+                    time::span_label(m.start, m.end, m.all_day),
+                    12.,
+                    400.,
+                    t.muted,
+                ))
+                .on_press(move |s: &mut State| s.app.selected_meeting = Some(id.clone()))
+                .children(
+                    m.join_url
+                        .as_ref()
+                        .filter(|_| !m.cancelled)
+                        .map(|url| t.button("Join", Action::JoinMeeting(url.clone()))),
+                ),
+        );
+    }
+    list
+}
+fn calls(s: &State, t: Theme) -> El {
+    let mut list = scroller("calls")
+        .px(12.)
+        .gap(4.)
+        .child(line("People", 14., 600., t.fg).padding(10.));
+    for m in s
+        .app
+        .directory()
+        .into_iter()
+        .filter(|m| m.user_id != s.app.me())
+    {
+        let Some(email) = m.email else { continue };
+        list = list.child(
+            row()
+                .h(48.)
+                .center_y()
+                .gap(9.)
+                .child(t.avatar(s, &m.display_name, Some(&m.user_id), 30.))
+                .child(line(m.display_name, 13., 500., t.fg).w(0.).grow(1.))
+                .child(t.tool(
+                    &PHONE,
+                    "Voice call",
+                    Action::StartCall {
+                        users: vec![email.clone()],
+                        video: false,
+                    },
+                ))
+                .child(t.tool(
+                    &VIDEO,
+                    "Video call",
+                    Action::StartCall {
+                        users: vec![email],
+                        video: true,
+                    },
+                )),
+        );
+    }
+    list
+}
+pub(super) fn content(s: &State, t: Theme, narrow: bool) -> El {
+    let mut pane = col().w(0.).grow(1.).h_full();
+    if let Some(id) = &s.app.open {
+        pane = pane.child(conversation(s, t, id, narrow));
+    } else if s.app.section == Section::Calendar
+        && let Some(m) = s
+            .app
+            .meetings
+            .iter()
+            .find(|m| Some(&m.id) == s.app.selected_meeting.as_ref())
+            .or_else(|| s.app.meetings.first())
+    {
+        pane = pane.child(
+            col()
+                .grow(1.)
+                .padding(36.)
+                .gap(16.)
+                .child(label_text(
+                    time::day_label(m.start, s.current_day),
+                    13.,
+                    500.,
+                    t.accent,
+                ))
+                .child(label_text(&m.subject, 24., 600., t.fg))
+                .child(label_text(
+                    time::span_label(m.start, m.end, m.all_day),
+                    15.,
+                    400.,
+                    t.fg,
+                ))
+                .children(
+                    [&m.organizer, &m.location, &m.preview]
+                        .into_iter()
+                        .flatten()
+                        .map(|v| label_text(v, 14., 400., t.muted)),
+                )
+                .child(
+                    row()
+                        .gap(8.)
+                        .children(
+                            m.join_url
+                                .as_ref()
+                                .filter(|_| !m.cancelled)
+                                .map(|u| t.primary("Join meeting", Action::JoinMeeting(u.clone()))),
+                        )
+                        .children(
+                            m.web_link
+                                .as_ref()
+                                .map(|u| t.button("Open in calendar", Action::OpenUrl(u.clone()))),
+                        ),
+                ),
+        );
+    } else {
+        let (i, title) = match s.app.section {
+            Section::Calls => (&PHONE, "Call someone from your list"),
+            Section::Teams => (&HASH, "Select a channel"),
+            Section::Calendar => (&CALENDAR, "No upcoming meetings"),
+            _ => (&MESSAGE_CIRCLE, "Select a chat"),
+        };
+        pane = pane.child(
+            col()
+                .grow(1.)
+                .center()
+                .gap(16.)
+                .child(glyph(i, 32., t.muted))
+                .child(label_text(title, 18., 500., t.fg))
+                .child(if s.app.section == Section::Calls {
+                    t.button("Open Teams on the web", Action::PrepareTeamsWeb)
+                } else {
+                    t.button("Search messages", Action::OpenSwitcher)
+                }),
+        );
+    }
+    if let Some(call) = &s.app.call {
+        pane = pane.child(
+            row()
+                .center_y()
+                .px(16.)
+                .h(54.)
+                .gap(8.)
+                .fill(t.field)
+                .child(line(call.title(), 14., 600., t.fg).grow(1.))
+                .children(
+                    s.app
+                        .can_show_call()
+                        .then(|| t.button("Show call", Action::ShowCall)),
+                )
+                .children(
+                    call.is_meeting()
+                        .then(|| t.button("Meeting chat", Action::FindMeetingChat)),
+                )
+                .children(
+                    call.join_url()
+                        .map(|_| t.button("QR code", Action::JoinOnPhone)),
+                )
+                .child(t.button("Done", Action::CallDone)),
+        );
+    }
+    pane
+}
+fn conversation(s: &State, t: Theme, id: &ConversationId, narrow: bool) -> El {
+    let a = &s.app;
+    let title = a.title_of(id);
+    let chat = id.chat_id().and_then(|v| a.chat(v));
+    let peer = chat.and_then(|c| c.peer(a.me()));
+    let sub = peer
+        .and_then(|p| a.presence.get(&p.user_id))
+        .map(Presence::describe)
+        .or_else(|| {
+            chat.filter(|c| c.members.len() > 2)
+                .map(|c| format!("{} members", c.members.len()))
+        })
+        .or_else(|| {
+            if let ConversationId::Channel { team, .. } = id {
+                a.team(team).map(|v| v.name.clone())
+            } else {
+                None
+            }
+        });
+    let mut head = row()
+        .h(72.)
+        .px(if narrow { 12. } else { 24. })
+        .center_y()
+        .gap(12.)
+        .children(narrow.then(|| t.tool(&ARROW_LEFT, "Back", Action::CloseConversation)))
+        .child(t.avatar(s, &title, peer.map(|p| p.user_id.as_str()), 36.))
+        .child(
+            col()
+                .w(0.)
+                .grow(1.)
+                .gap(3.)
+                .child(line(&title, 15., 600., t.fg))
+                .children(sub.map(|v| line(v, 12., 400., t.muted))),
+        );
+    if let Some(chat) = chat {
+        let users: Vec<_> = chat
+            .members
+            .iter()
+            .filter(|m| m.user_id != a.me())
+            .filter_map(|m| m.email.clone())
+            .collect();
+        if let Some(url) = &chat.join_url {
+            head = head.child(t.button("Join", Action::JoinMeeting(url.clone())));
+        } else if !users.is_empty() {
+            head = head
+                .child(t.tool(
+                    &PHONE,
+                    "Voice call",
+                    Action::StartCall {
+                        users: users.clone(),
+                        video: false,
+                    },
+                ))
+                .child(t.tool(
+                    &VIDEO,
+                    "Video call",
+                    Action::StartCall { users, video: true },
+                ));
+        }
+    }
+    head = head.child(t.tool(&SEARCH, "Search messages", Action::OpenSwitcher));
+    let body = col().w_full().h(0.).grow(1.).child(head).child(divider(t));
+    if id.is_channel() && !a.has_scope(crate::auth::CHANNEL_READ_SCOPE) {
+        return body.child(
+            col()
+                .grow(1.)
+                .center()
+                .gap(12.)
+                .child(glyph(&LOCK, 22., t.accent))
+                .child(label_text(
+                    "Reading posts requires administrator approval.",
+                    14.,
+                    400.,
+                    t.fg,
+                ))
+                .child(t.button(
+                    "Request channel access",
+                    Action::RequestScope(crate::auth::CHANNEL_READ_SCOPE),
+                )),
+        );
+    }
+    let conv = a.conversation(id);
+    let count = conv.map_or(0, |c| c.messages.len());
+    let messages = col()
+        .key("messages")
+        .w_full()
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(
+            count,
+            82.,
+            |s: &State, n| s.message(n).id.as_str().into(),
+            move |s: &State, n| {
+                let m = s.message(n);
+                let prev = n.checked_sub(1).map(|i| s.message(i));
+                let day = prev.is_none_or(|p| time::day_key(p.created) != time::day_key(m.created));
+                let grouped = !day
+                    && prev.is_some_and(|p| {
+                        p.author_id == m.author_id
+                            && m.created - p.created < 300_000
+                            && !p.deleted
+                            && !p.system
+                            && !m.system
+                    });
+                let mut item = col().w_full();
+                if day {
+                    item = item.child(
+                        row()
+                            .h(46.)
+                            .center_y()
+                            .gap(16.)
+                            .px(24.)
+                            .child(el().grow(1.).h(1.).fill(t.line))
+                            .child(line(
+                                time::day_label(m.created, s.current_day),
+                                12.,
+                                500.,
+                                t.muted,
+                            ))
+                            .child(el().grow(1.).h(1.).fill(t.line)),
+                    );
+                }
+                item.child(message(s, t, m, grouped, false))
+            },
+        )
+        .virtual_rows_version((a.active, id, s.revision));
+    let history = col()
+        .key("history")
+        .grow(1.)
+        .h(0.)
+        .w_full()
+        .scroll(ScrollSpec::stick_bottom())
+        .scroll_anchor()
+        .children(
+            conv.filter(|c| c.more)
+                .map(|_| t.button("Load earlier messages", Action::LoadOlder(id.clone()))),
+        )
+        .children((count == 0).then(|| {
+            label_text(
+                if conv.is_some() {
+                    "No messages yet"
+                } else {
+                    "Loading messages…"
+                },
+                14.,
+                400.,
+                t.muted,
+            )
+            .padding(24.)
+        }))
+        .child(messages);
+    body.child(history).child(composer(s, t, id, &title))
+}
+impl State {
+    fn message(&self, n: usize) -> &Message {
+        &self.app.conversations[self.app.open.as_ref().expect("open chat")].messages[n]
+    }
+}
+fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
+    let a = &s.app;
+    let id = a.open.as_ref().unwrap();
+    let mine = m.is_from(a.me());
+    let mid = m.id.clone();
+    if m.system {
+        return label_text(m.body.to_plain(), 12., 400., t.muted).padding(12.);
+    }
+    let mut content = col().w(0.).grow(1.).gap(4.);
+    if !grouped {
+        content = content.child(
+            row()
+                .center_y()
+                .gap(9.)
+                .child(line(if mine { "You" } else { &m.author }, 14., 600., t.fg))
+                .child(line(time::clock(m.created), 12., 400., t.muted))
+                .children(m.edited.then(|| line("edited", 11., 400., t.muted))),
+        );
+    }
+    if let Some(sub) = &m.subject {
+        content = content.child(label_text(sub, 15., 600., t.fg));
+    }
+    if m.deleted {
+        content = content.child(label_text("Message deleted", 13., 400., t.muted));
+    } else {
+        content = content.child(rich(s, t, m));
+        for file in &m.attachments {
+            if let Some(url) = &file.url {
+                content = content.child(t.button(
+                    file.name.as_deref().unwrap_or("Open attachment"),
+                    Action::OpenUrl(url.clone()),
+                ));
+            }
+        }
+        let mut reactions = row().gap(6.).center_y();
+        for r in &m.reactions {
+            let mine = r.users.iter().any(|id| id == a.me());
+            reactions = reactions.child(
+                t.button(
+                    format!("{}  {}", reaction_emoji(&r.emoji), r.users.len()),
+                    Action::React {
+                        conversation: id.clone(),
+                        message: mid.clone(),
+                        emoji: r.emoji.clone(),
+                        on: !mine,
+                    },
+                )
+                .h(26.)
+                .fill(if mine { t.accent.alpha(0.13) } else { t.field })
+                .border(1., if mine { t.accent.alpha(0.5) } else { t.line }),
+            );
+        }
+        if !m.reactions.is_empty() {
+            content = content.child(reactions);
+        }
+        match m.delivery {
+            Delivery::Failed => {
+                content = content.child(t.button(
+                    "Send failed · Retry",
+                    Action::RetrySend {
+                        conversation: id.clone(),
+                        local_id: mid.clone(),
+                    },
+                ))
+            }
+            Delivery::Sending => content = content.child(line("Sending…", 12., 400., t.muted)),
+            _ => {}
+        }
+        if s.selected.as_ref() == Some(&mid) {
+            let mut menu = row()
+                .center_y()
+                .gap(2.)
+                .child(
+                    t.tool(
+                        &REPLY,
+                        "Reply",
+                        Action::StartReply(
+                            m.reply_to
+                                .clone()
+                                .filter(|_| id.is_channel())
+                                .unwrap_or(mid.clone()),
+                        ),
+                    ),
+                )
+                .child(t.tool(&COPY, "Copy text", Action::CopyText(m.body.to_plain())));
+            if mine && !id.is_channel() {
+                menu = menu.child(t.tool(&PENCIL, "Edit", Action::StartEdit(mid.clone())));
+                if s.confirm.as_ref() == Some(&mid) {
+                    menu = menu.child(t.button(
+                        "Delete?",
+                        Action::Delete {
+                            conversation: id.clone(),
+                            message: mid.clone(),
+                        },
+                    ));
+                } else {
+                    let delete = mid.clone();
+                    menu = menu.child(
+                        t.control("Delete")
+                            .w(30.)
+                            .child(glyph(&TRASH_2, 15., t.muted))
+                            .on_press(move |s: &mut State| s.confirm = Some(delete.clone())),
+                    );
+                }
+            }
+            content =
+                content
+                    .child(menu)
+                    .child(row().gap(3.).children(QUICK_REACTIONS.iter().map(|emoji| {
+                        let on = !m.reactions.iter().any(|r| {
+                            reaction_emoji(&r.emoji) == *emoji
+                                && r.users.iter().any(|id| id == a.me())
+                        });
+                        t.button(
+                            *emoji,
+                            Action::React {
+                                conversation: id.clone(),
+                                message: mid.clone(),
+                                emoji: emoji.to_string(),
+                                on,
+                            },
+                        )
+                        .px(6.)
+                    })));
+        }
+        if id.is_channel() && !reply {
+            let expanded = a
+                .conversation(id)
+                .is_some_and(|c| c.expanded.contains(&mid));
+            content = content.child(row().child(t.button(
+                if expanded {
+                    "Hide replies".into()
+                } else if m.replies.is_empty() {
+                    "View replies".into()
+                } else {
+                    format!("{} replies", m.replies.len())
+                },
+                Action::ToggleThread(mid.clone()),
+            )));
+            if expanded {
+                for reply in &m.replies {
+                    content = content.child(message(s, t, reply, false, true));
+                }
+            }
+        }
+    }
+    row()
+        .w_full()
+        .gap(12.)
+        .px(if reply { 4. } else { 24. })
+        .py(if grouped { 3. } else { 10. })
+        .hover_fill(t.field)
+        .child(if grouped {
+            el().w(36.)
+        } else {
+            t.avatar(s, &m.author, m.author_id.as_deref(), 36.)
+        })
+        .child(content)
+        .children((!m.deleted).then(|| {
+            t.control("Message actions")
+                .size(26., 22.)
+                .child(glyph(&ELLIPSIS, 16., t.muted))
+                .on_press(move |s: &mut State| {
+                    s.confirm = None;
+                    s.selected = (s.selected.as_ref() != Some(&mid)).then(|| mid.clone());
+                })
+        }))
+}
+fn rich(s: &State, t: Theme, m: &Message) -> El {
+    use crate::html::Block;
+    let mut body = col().gap(4.).w_full();
+    for b in &m.body.blocks {
+        let spans = match b {
+            Block::Image { src, .. } => {
+                let image = match s.app.media.get(src) {
+                    Some(crate::app::Image::Ready(uri)) => s.ctx.image(uri).map(|img| {
+                        let uri = uri.clone();
+                        img.w_full().h(180.).on_press(move |s: &mut State| {
+                            s.action(Action::PreviewImage(uri.clone()))
+                        })
+                    }),
+                    _ => None,
+                };
+                body = body.child(
+                    image.unwrap_or_else(|| t.button("Load image", Action::LoadMedia(src.clone()))),
+                );
+                continue;
+            }
+            Block::Code(code) => {
+                body = body.child(
+                    label_text(code, 13., 400., t.fg)
+                        .selectable(true)
+                        .wrap_anywhere()
+                        .padding(10.)
+                        .fill(t.active)
+                        .radius(7.),
+                );
+                continue;
+            }
+            Block::Rule => {
+                body = body.child(divider(t));
+                continue;
+            }
+            Block::Item { spans, .. }
+            | Block::Heading(spans)
+            | Block::Paragraph(spans)
+            | Block::Quote(spans) => spans,
+        };
+        let mut value = match b {
+            Block::Item {
+                ordered: Some(n), ..
+            } => format!("{n}.  "),
+            Block::Item { .. } => "•  ".to_owned(),
+            _ => String::new(),
+        };
+        let mut styles = Vec::new();
+        let mut links = Vec::new();
+        for span in spans {
+            let start = value.len();
+            value.push_str(&span.text);
+            let end = value.len();
+            let style = &span.style;
+            let mut range = rune::Span::new(start, end);
+            if style.bold {
+                range = range.bold();
+            }
+            if style.italic {
+                range = range.italic();
+            }
+            if style.code {
+                range = range.mono().bg(t.active, 2.);
+            }
+            if style.underline {
+                range = range.underline(t.fg);
+            }
+            if style.mention {
+                range = range.color(t.accent).bold();
+            }
+            if let Some(link) = &style.link {
+                range = range.color(t.accent);
+                links.push(rune::Link::new(start..end, link.clone()));
+            }
+            if style != &Default::default() {
+                styles.push(range);
+            }
+        }
+        let mut p = label_text(
+            value,
+            14.,
+            if matches!(b, Block::Heading(_)) {
+                600.
+            } else {
+                400.
+            },
+            t.fg,
+        )
+        .spans(styles)
+        .wrap_anywhere()
+        .selectable(true)
+        .w_full();
+        if !links.is_empty() {
+            for link in links {
+                p = p.link(link);
+            }
+            p = p.on_link(|s: &mut State, url, _| s.action(Action::OpenUrl(url.into())));
+        }
+        if matches!(b, Block::Quote(_)) {
+            p = p.padding(10.).fill(t.active).radius(7.);
+        }
+        body = body.child(p);
+    }
+    body
+}
+fn composer(s: &State, t: Theme, id: &ConversationId, title: &str) -> El {
+    let a = &s.app;
+    let mut box_ui = col()
+        .fill(t.field)
+        .border(1., t.line)
+        .radius(14.)
+        .padding(12.)
+        .gap(10.);
+    if let Some(d) = a.drafts.get(id) {
+        if d.editing.is_some() || d.reply_to.is_some() {
+            let name = d
+                .reply_to
+                .as_ref()
+                .and_then(|mid| a.conversation(id)?.find(mid))
+                .map(|m| format!("Replying to {}  ·  {}", m.author, m.body.summary(80)))
+                .unwrap_or_else(|| "Editing message".into());
+            box_ui = box_ui.child(
+                row()
+                    .center_y()
+                    .child(line(name, 13., 500., t.accent).w(0.).grow(1.))
+                    .child(t.tool(&X, "Cancel", Action::CancelCompose)),
+            );
+        }
+        for (n, f) in d.files.iter().enumerate() {
+            box_ui = box_ui.child(
+                row()
+                    .center_y()
+                    .child(
+                        line(
+                            f.file_name().unwrap_or_default().to_string_lossy(),
+                            13.,
+                            500.,
+                            t.fg,
+                        )
+                        .grow(1.),
+                    )
+                    .child(t.tool(&X, "Remove attachment", Action::RemoveFile(n))),
+            );
+        }
+        for (n, img) in d.images.iter().enumerate() {
+            box_ui = box_ui.child(
+                row()
+                    .center_y()
+                    .child(t.button("Preview image", Action::PreviewImage(img.uri())))
+                    .child(
+                        t.control("Remove image")
+                            .w(32.)
+                            .child(glyph(&X, 16., t.fg))
+                            .on_press(move |s: &mut State| {
+                                if let Some(id) = s.app.open.clone()
+                                    && let Some(d) = s.app.drafts.get_mut(&id)
+                                    && n < d.images.len()
+                                {
+                                    d.images.remove(n);
+                                }
+                            }),
+                    ),
+            );
+        }
+    }
+    let edit = text_input(&s.fields.composer, TextStyle::new(14., 400.))
+        .key("composer")
+        .label("Message")
+        .w_full()
+        .placeholder(format!("Message {title}"), t.muted)
+        .color(t.fg)
+        .caret_color(t.accent)
+        .on_edit(|s: &mut State| &mut s.fields.composer)
+        .on_submit(|s: &mut State, _| s.send());
+    let bar = row()
+        .center_y()
+        .gap(3.)
+        .child(t.tool(&PAPERCLIP, "Attach files", Action::AttachFiles))
+        .child(
+            t.control("Paste image")
+                .w(32.)
+                .child(glyph(&IMAGE, 17., t.muted))
+                .on_press(|s: &mut State| {
+                    if let Some(id) = s.app.open.clone() {
+                        s.action(Action::Paste {
+                            conversation: id,
+                            range: (0, 0),
+                            text: String::new(),
+                        });
+                    }
+                }),
+        )
+        .child(
+            t.control("Mention")
+                .w(32.)
+                .child(glyph(&AT_SIGN, 17., t.muted))
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    s.fields.composer.insert("@");
+                    tx.focus("composer", false);
+                }),
+        )
+        .child(
+            t.control("Emoji")
+                .w(32.)
+                .child(glyph(&SMILE, 17., t.muted))
+                .on_press(|s: &mut State| s.emoji = !s.emoji),
+        )
+        .child(space())
+        .child(line("⇧ Enter for a new line", 11., 400., t.muted))
+        .child(
+            t.control("Send")
+                .key("send")
+                .w(36.)
+                .fill(t.accent)
+                .hover_fill(t.accent.alpha(0.85))
+                .child(glyph(&SEND, 16., t.on_accent))
+                .on_press(|s: &mut State| s.send()),
+        );
+    if s.emoji {
+        box_ui = box_ui.child(row().gap(5.).children(QUICK_REACTIONS.into_iter().map(|v| {
+            t.control(v)
+                .w(32.)
+                .child(label_text(v, 15., 400., t.fg))
+                .on_press(move |s: &mut State, tx: &mut Tx| {
+                    s.fields.composer.insert(v);
+                    s.emoji = false;
+                    tx.focus("composer", false);
+                })
+        })));
+    }
+    if let Some((_, q)) = s.fields.composer.text.rsplit_once('@')
+        && q.len() < 30
+        && !q.contains(char::is_whitespace)
+    {
+        let q = q.to_lowercase();
+        for m in a
+            .directory()
+            .into_iter()
+            .filter(|m| m.display_name.to_lowercase().contains(&q))
+            .take(4)
+        {
+            box_ui = box_ui.child(
+                t.control(&m.display_name)
+                    .child(line(&m.display_name, 13., 500., t.fg))
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        if let Some(id) = s.app.open.clone()
+                            && let Some((prefix, _)) = s.fields.composer.text.rsplit_once('@')
+                        {
+                            s.fields.composer =
+                                TextEdit::new(format!("{prefix}@{} ", m.display_name));
+                            s.app
+                                .drafts
+                                .entry(id)
+                                .or_default()
+                                .mentions
+                                .push(MentionRef {
+                                    user_id: m.user_id.clone(),
+                                    name: m.display_name.clone(),
+                                });
+                            tx.focus("composer", false);
+                        }
+                    }),
+            );
+        }
+    }
+    col()
+        .px(20.)
+        .py(16.)
+        .child(box_ui.child(rune::auto_grow(edit, 1, 6)).child(bar))
+}

@@ -1,0 +1,851 @@
+//! Rune desktop shell. Lifecycle callbacks drain queued actions and backend events.
+//! The view is pure and can also be driven by a headless Rune runtime.
+use crate::{
+    app::{App, Overlay},
+    backend::AuthStatus,
+    chat_filter::Tab,
+    model::*,
+    settings::ThemeChoice,
+    time,
+};
+use rune::{
+    AppSpec, Color, Cx, El, Icon, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, icon, row,
+    text, text_input, tok::TextStyle,
+};
+use std::{
+    cell::{Cell, RefCell},
+    sync::Arc,
+    time::Duration,
+};
+mod dialogs;
+mod views;
+pub mod images {
+    use super::*;
+    pub fn contains(ctx: &UiContext, uri: &str) -> bool {
+        ctx.images.borrow().iter().any(|(key, _)| key == uri)
+    }
+    pub fn include(ctx: &UiContext, uri: String, data: impl Into<Arc<[u8]>>) {
+        if let Some(cache) = &ctx.cache {
+            let mut list = ctx.images.borrow_mut();
+            list.retain(|(key, _)| *key != uri);
+            // Bound full-size previews separately from small profile photos.
+            let photo = uri.contains("photo");
+            if !photo
+                && list.iter().filter(|(k, _)| !k.contains("photo")).count() >= 8
+                && let Some(n) = list.iter().position(|(k, _)| !k.contains("photo"))
+            {
+                list.remove(n);
+            }
+            while list.len() >= 80 {
+                list.pop_front();
+            }
+            list.push_back((
+                uri,
+                cache.load_scaled(data, if photo { 48. } else { 640. }, 2.),
+            ));
+        }
+    }
+}
+#[derive(Default)]
+pub struct UiContext {
+    pub(crate) frame: Option<crate::calling::dock::Frame>,
+    pub(crate) move_to: Cell<Option<crate::calling::dock::Frame>>,
+    scale: f64,
+    timer: Cell<Option<Duration>>,
+    copy: RefCell<Option<String>>,
+    cache: Option<rune::ImageCache>,
+    images: RefCell<std::collections::VecDeque<(String, rune::Image)>>,
+}
+impl UiContext {
+    pub fn request_repaint_after(&self, d: Duration) {
+        self.timer
+            .set(Some(self.timer.get().map_or(d, |old| old.min(d))));
+    }
+    pub fn copy_text(&self, t: String) {
+        self.copy.replace(Some(t));
+    }
+    fn image(&self, uri: &str) -> Option<El> {
+        self.images
+            .borrow()
+            .iter()
+            .find(|(k, _)| k == uri)
+            .map(|(_, i)| el().pixels_fit(i.pixels(), rune::SurfaceFit::Fit))
+    }
+}
+#[derive(Default)]
+struct Fields {
+    composer: TextEdit,
+    filter: TextEdit,
+    query: TextEdit,
+    client: TextEdit,
+    tenant: TextEdit,
+    status: TextEdit,
+    relay: TextEdit,
+    topic: TextEdit,
+}
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Page {
+    #[default]
+    Account,
+    Permissions,
+    Preferences,
+    Calls,
+}
+pub struct State {
+    pub app: App,
+    ctx: UiContext,
+    fields: Fields,
+    page: Page,
+    selected: Option<String>,
+    confirm: Option<String>,
+    pub handle: Option<rune::AppHandle<State>>,
+    dirty: bool,
+    revision: u64,
+    emoji: bool,
+    notified: Arc<std::sync::atomic::AtomicBool>,
+    chat_indices: Vec<usize>,
+    current_day: i64,
+}
+impl State {
+    pub fn new(mut app: App) -> Self {
+        let ctx = UiContext::default();
+        app.apply_actions(&ctx);
+        let mut s = Self {
+            app,
+            ctx,
+            fields: Fields::default(),
+            page: Page::default(),
+            selected: None,
+            confirm: None,
+            handle: None,
+            dirty: true,
+            revision: 0,
+            emoji: false,
+            notified: Default::default(),
+            chat_indices: Vec::new(),
+            current_day: time::now(),
+        };
+        s.fields.client = TextEdit::new(&s.app.form_client_id);
+        s.fields.tenant = TextEdit::new(&s.app.form_tenant);
+        s.fields.relay = TextEdit::new(&s.app.form_relay);
+        s.restore();
+        s
+    }
+    pub fn permissions(&mut self) {
+        self.page = Page::Permissions;
+        self.app.overlay = Some(Overlay::Settings);
+    }
+    pub fn placement(&mut self, p: rune::WindowPlacement) {
+        if p.minimized || p.full_screen || p.maximized {
+            self.ctx.frame = None;
+            return;
+        }
+        let (x, y) = p.logical_position();
+        let (width, height) = p.logical_content_size();
+        self.ctx.scale = p.scale;
+        self.ctx.frame = Some(crate::calling::dock::Frame {
+            x: x as f32,
+            y: y as f32,
+            width,
+            height,
+        });
+        if !self.app.demo && self.app.docked.is_none() && width >= 440. && height >= 420. {
+            self.app.settings.window = Some(crate::settings::WindowGeometry {
+                width,
+                height,
+                x: Some(x as f32),
+                y: Some(y as f32),
+                maximized: false,
+            });
+        }
+    }
+    pub fn focus_changed(&mut self, focused: bool) {
+        if !focused && self.ctx.frame.is_some() && self.app.docked.is_none() {
+            self.app.mark_settings_dirty();
+        }
+        if focused {
+            self.app.window_hidden = false;
+        }
+        self.app.window_event(focused, false, &self.ctx);
+    }
+    fn restore(&mut self) {
+        let a = &self.app;
+        self.fields.composer = TextEdit::new(
+            a.open
+                .as_ref()
+                .and_then(|id| a.drafts.get(id))
+                .map(|d| d.text.as_str())
+                .unwrap_or(""),
+        );
+        self.fields.filter = TextEdit::new(&a.chat_filter);
+        self.selected = None;
+        self.confirm = None;
+        self.index();
+    }
+    fn index(&mut self) {
+        let a = &self.app;
+        let q = a.chat_filter.trim().to_lowercase();
+        self.chat_indices.clear();
+        self.chat_indices.extend(
+            a.chats
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| {
+                    a.chat_tab.includes(c, a.me())
+                        && crate::chat_filter::matches_query(c, &q, a.me())
+                })
+                .map(|(i, _)| i),
+        );
+    }
+    fn save_draft(&mut self) {
+        if let Some(id) = self.app.open.clone() {
+            let t = &self.fields.composer.text;
+            if !t.is_empty() || self.app.drafts.contains_key(&id) {
+                let d = self.app.drafts.entry(id).or_default();
+                if d.text != *t {
+                    d.text.clone_from(t);
+                }
+            }
+        }
+    }
+    fn action(&mut self, a: Action) {
+        self.save_draft();
+        self.app.window_event(true, true, &self.ctx);
+        let before = (self.app.active, self.app.open.clone(), self.app.demo);
+        let reset = matches!(
+            a,
+            Action::StartEdit(_)
+                | Action::CancelCompose
+                | Action::Edit { .. }
+                | Action::Send { .. }
+                | Action::SignOut
+        );
+        if matches!(a, Action::OpenSwitcher | Action::OpenNewChat) {
+            self.fields.query = TextEdit::default();
+            self.fields.topic = TextEdit::default();
+        }
+        if matches!(a, Action::OpenSettings) {
+            self.page = Page::Account;
+        }
+        self.app.actions.push(a);
+        self.app.apply_actions(&self.ctx);
+        if self.app.overlay == Some(Overlay::StatusMessage) {
+            self.fields.status = TextEdit::new(&self.app.form_status);
+        }
+        if reset || before != (self.app.active, self.app.open.clone(), self.app.demo) {
+            self.restore();
+        }
+        self.selected = None;
+        self.confirm = None;
+        self.dirty = true;
+    }
+    fn send(&mut self) {
+        self.save_draft();
+        let Some(id) = self.app.open.clone() else {
+            return;
+        };
+        let Some(d) = self.app.drafts.get(&id) else {
+            return;
+        };
+        if d.pending_pastes > 0
+            || d.text.trim().is_empty() && d.files.is_empty() && d.images.is_empty()
+        {
+            return;
+        }
+        let a = if let Some(m) = &d.editing {
+            Action::Edit {
+                conversation: id,
+                message: m.clone(),
+                text: d.text.clone(),
+            }
+        } else {
+            Action::Send {
+                conversation: id,
+                text: d.text.clone(),
+                reply_to: d.reply_to.clone(),
+                mentions: d.mentions.clone(),
+                files: d.files.clone(),
+                images: d.images.clone(),
+            }
+        };
+        self.action(a);
+    }
+}
+pub fn spec(size: (f32, f32)) -> AppSpec<State> {
+    AppSpec {
+        min_size: Some((380., 420.)),
+        setup: Some(|s, wake| {
+            let flag = s.notified.clone();
+            let wake: rune::Waker = Arc::new(move || {
+                flag.store(true, std::sync::atomic::Ordering::Release);
+                wake();
+            });
+            s.ctx.cache = Some(rune::ImageCache::new(wake.clone()));
+            if let Some(tray) = s.app.tray.as_mut() {
+                tray.attach();
+            }
+            s.app.waker.connect(wake);
+        }),
+        poll: Some(poll),
+        on_key: Some(key),
+        ..AppSpec::without_init("Wren", size, view)
+    }
+}
+fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
+    let notified = s.notified.swap(false, std::sync::atomic::Ordering::Acquire);
+    let before = (s.app.active, s.app.open.clone(), s.app.demo);
+    s.save_draft();
+    let changed = s.fields.filter.text != s.app.chat_filter;
+    if changed {
+        s.app.chat_filter.clone_from(&s.fields.filter.text);
+    }
+    s.app.background(&s.ctx);
+    let focused = s.app.window_focused;
+    s.app.window_event(focused, false, &s.ctx);
+    if before != (s.app.active, s.app.open.clone(), s.app.demo) {
+        s.restore();
+    }
+    if let Some(id) = s.app.open.clone()
+        && let Some(d) = s.app.drafts.get_mut(&id)
+        && d.paste_cursor.take().is_some()
+    {
+        s.fields.composer = TextEdit::new(&d.text);
+    }
+    if let Some(frame) = s.ctx.move_to.take()
+        && let Some(h) = &s.handle
+    {
+        let scale = s.ctx.scale;
+        tx.resize_window_instant((frame.width, frame.height));
+        h.set_position((
+            (frame.x as f64 * scale).round() as i32,
+            (frame.y as f64 * scale).round() as i32,
+        ));
+    }
+    if let Some(text) = s.ctx.copy.take() {
+        tx.copy(text);
+    }
+    if let Some(d) = s.ctx.timer.take() {
+        tx.wake_after(d);
+    }
+    if s.app.quit_requested {
+        tx.quit();
+    }
+    if std::mem::take(&mut s.app.wants_show)
+        && let Some(h) = &s.handle
+    {
+        h.open();
+    }
+    if let Some(id) = s.app.jump_to.take() {
+        tx.scroll_center_in_instant("history", id);
+        s.app.scroll_to_end = 0;
+    } else if s.app.scroll_to_end > 0 {
+        tx.scroll_to_bottom_instant("history");
+        s.app.scroll_to_end = 0;
+    }
+    if std::mem::take(&mut s.app.focus_composer) && s.app.overlay.is_none() {
+        tx.focus("composer", false);
+    }
+    let dirty = std::mem::take(&mut s.dirty) || changed || notified;
+    if dirty {
+        s.revision = s.revision.wrapping_add(1);
+        s.index();
+    }
+    dirty
+}
+fn key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
+    match e.key {
+        Key::Command('q') => tx.quit(),
+        Key::Command('/') => s.action(Action::OpenShortcuts),
+        Key::Command(c @ '1'..='4') if s.app.shows_workspace() => {
+            s.action(Action::Navigate(Section::ALL[c as usize - '1' as usize]))
+        }
+        Key::Command('a') if e.mods.shift && s.app.accounts.len() > 1 => s.action(
+            Action::SwitchAccount((s.app.active + 1) % s.app.accounts.len()),
+        ),
+        Key::Up | Key::Down if e.mods.alt && s.app.overlay.is_none() => {
+            s.action(Action::Step(if matches!(e.key, Key::Up) { -1 } else { 1 }))
+        }
+        Key::Up
+            if tx.focus_within("composer")
+                && s.fields.composer.text.is_empty()
+                && s.app.overlay.is_none() =>
+        {
+            let Some(id) = s.app.open.as_ref().filter(|id| !id.is_channel()) else {
+                return false;
+            };
+            let Some(m) = s.app.conversation(id).and_then(|c| {
+                c.messages
+                    .iter()
+                    .rev()
+                    .find(|m| m.is_from(s.app.me()) && !m.deleted && m.delivery == Delivery::Sent)
+            }) else {
+                return false;
+            };
+            s.action(Action::StartEdit(m.id.clone()));
+        }
+        Key::Command('v')
+            if tx.focus_within("composer")
+                && s.app.overlay.is_none()
+                && !s.app.backend.is_detached() =>
+        {
+            let Some(id) = s.app.open.clone() else {
+                return false;
+            };
+            let account = s.app.active;
+            tx.read_clipboard(move |s: &mut State, content, tx| {
+                if account != s.app.active || s.app.open.as_ref() != Some(&id) {
+                    return;
+                }
+                if !content.text().is_empty() {
+                    s.fields.composer.insert(content.text());
+                    s.save_draft();
+                } else {
+                    s.action(Action::Paste {
+                        conversation: id,
+                        range: (0, 0),
+                        text: String::new(),
+                    });
+                }
+                tx.focus("composer", false);
+            });
+        }
+        Key::Command('w') => tx.close_window(),
+        Key::Command('k') => {
+            s.action(Action::OpenSwitcher);
+            tx.focus("query", false);
+        }
+        Key::Command('n') => s.action(Action::OpenNewChat),
+        Key::Command(',') => s.action(Action::OpenSettings),
+        Key::Command('r') => s.action(Action::Refresh),
+        Key::Escape => {
+            if s.app.overlay.is_some() {
+                s.action(Action::CloseOverlay)
+            } else if s.selected.take().is_none() {
+                s.action(Action::CancelCompose)
+            }
+        }
+        _ => return false,
+    }
+    true
+}
+mod icons;
+use icons::*;
+#[derive(Clone, Copy)]
+struct Theme {
+    bg: Color,
+    rail: Color,
+    field: Color,
+    hover: Color,
+    active: Color,
+    line: Color,
+    fg: Color,
+    muted: Color,
+    accent: Color,
+    on_accent: Color,
+}
+impl Theme {
+    fn new(dark: bool) -> Self {
+        let c = |a, b| Color::srgb(if dark { a } else { b });
+        Self {
+            bg: c(0x0b0b0b, 0xffffff),
+            rail: c(0x000000, 0xf6f6f6),
+            field: c(0x141414, 0xffffff),
+            hover: c(0x1b1b1b, 0xeeeeee),
+            active: c(0x252525, 0xe3e6e9),
+            line: c(0x292929, 0xdddddd),
+            fg: c(0xf1f1f1, 0x171717),
+            muted: c(0xa0a0a0, 0x626262),
+            accent: c(0x85bcfa, 0x1558ae),
+            on_accent: c(0x07121d, 0xffffff),
+        }
+    }
+    fn button(self, label: impl Into<String>, action: Action) -> El {
+        let name = label.into();
+        self.control(&name)
+            .px(11.)
+            .child(label_text(name, 13., 500., self.fg))
+            .on_press(move |s: &mut State| s.action(action.clone()))
+    }
+    fn primary(self, label: &str, action: Action) -> El {
+        self.control(label)
+            .px(14.)
+            .fill(self.accent)
+            .hover_fill(self.accent.alpha(0.87))
+            .child(label_text(label, 13., 600., self.on_accent))
+            .on_press(move |s: &mut State| s.action(action.clone()))
+    }
+    fn control(self, name: &str) -> El {
+        row()
+            .role("button")
+            .label(name)
+            .focusable(true)
+            .h(32.)
+            .radius(7.)
+            .center()
+            .gap(6.)
+            .hover_fill(self.hover)
+    }
+    fn tool(self, i: &'static Icon, name: &str, action: Action) -> El {
+        self.control(name)
+            .w(32.)
+            .child(glyph(i, 17., self.muted))
+            .on_press(move |s: &mut State| s.action(action.clone()))
+    }
+    fn field(
+        self,
+        s: &State,
+        key: &str,
+        hint: &str,
+        access: fn(&mut Fields) -> &mut TextEdit,
+    ) -> El {
+        let query = key == "query";
+        let edit = match key {
+            "filter" => &s.fields.filter,
+            "query" => &s.fields.query,
+            "client" => &s.fields.client,
+            "tenant" => &s.fields.tenant,
+            "status" => &s.fields.status,
+            "relay" => &s.fields.relay,
+            "topic" => &s.fields.topic,
+            _ => unreachable!(),
+        };
+        row()
+            .h(36.)
+            .px(10.)
+            .center_y()
+            .gap(8.)
+            .radius(8.)
+            .fill(self.field)
+            .border(1., self.line)
+            .children(matches!(key, "filter" | "query").then(|| glyph(&SEARCH, 15., self.muted)))
+            .child(
+                text_input(edit, TextStyle::new(13., 400.))
+                    .key(key)
+                    .label(hint)
+                    .w(0.)
+                    .grow(1.)
+                    .single_line()
+                    .placeholder(hint, self.muted)
+                    .color(self.fg)
+                    .caret_color(self.accent)
+                    .on_edit(move |s: &mut State| access(&mut s.fields))
+                    .on_submit(move |s: &mut State, _| {
+                        if query {
+                            let query = s.fields.query.text.clone();
+                            s.action(if s.app.overlay == Some(Overlay::NewChat) {
+                                Action::SearchPeople(query)
+                            } else {
+                                Action::SearchMessages(query)
+                            });
+                        }
+                    }),
+            )
+    }
+    fn avatar(self, s: &State, name: &str, id: Option<&str>, size: f32) -> El {
+        if let Some(crate::app::Image::Ready(uri)) = id.and_then(|id| s.app.photos.get(id))
+            && let Some(img) = s.ctx.image(uri)
+        {
+            return img.size(size, size).radius(size / 2.);
+        }
+        let mut words = name.split_whitespace();
+        let initials = words
+            .next()
+            .into_iter()
+            .chain(words.next_back())
+            .filter_map(|w| w.chars().next())
+            .collect::<String>()
+            .to_uppercase();
+        let colors = [0xf1bd9c, 0xa0c8f3, 0xbfb5f5, 0xa0d4bc, 0xe4adc9, 0xcac89d];
+        let tint = Color::srgb(colors[name.bytes().map(usize::from).sum::<usize>() % colors.len()]);
+        let avatar = el()
+            .size(size, size)
+            .radius(size / 2.)
+            .center()
+            .fill(tint)
+            .child(label_text(
+                initials,
+                if size >= 36. { 13. } else { 11. },
+                600.,
+                Color::srgb(0x242424),
+            ));
+        if let Some(user) = id
+            && !s.app.demo
+            && !matches!(
+                s.app.photos.get(user),
+                Some(crate::app::Image::Missing | crate::app::Image::Loading)
+            )
+        {
+            let user = user.to_owned();
+            let account = s.app.active;
+            avatar.on_visible(move |s: &mut State, visible, _| {
+                if visible && s.app.active == account {
+                    s.app.apply(Action::LoadPhoto(user.clone()), &s.ctx);
+                }
+            })
+        } else {
+            avatar
+        }
+    }
+}
+fn label_text(value: impl Into<String>, size: f32, weight: f32, c: Color) -> El {
+    text(value.into())
+        .font(TextStyle::new(size, weight))
+        .color(c)
+}
+fn line(value: impl Into<String>, size: f32, weight: f32, c: Color) -> El {
+    label_text(value, size, weight, c).truncate_fade().min_w(0.)
+}
+fn glyph(i: &'static Icon, size: f32, c: Color) -> El {
+    icon(i, size).color(c)
+}
+fn space() -> El {
+    el().grow(1.)
+}
+fn divider(t: Theme) -> El {
+    el().w_full().h(1.).fill(t.line)
+}
+fn scroller(key: &str) -> El {
+    col()
+        .key(key)
+        .h(0.)
+        .grow(1.)
+        .min_h(0.)
+        .w_full()
+        .scroll(ScrollSpec::default())
+}
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    let a = &s.app;
+    let t = Theme::new(match a.settings.theme {
+        ThemeChoice::Light => false,
+        ThemeChoice::System => cx.system_dark(),
+        _ => true,
+    });
+    let (width, height) = cx.window_size();
+    let narrow = width < 760.;
+    let main = if a.shows_workspace() {
+        row()
+            .w_full()
+            .h_full()
+            .children((!narrow || a.open.is_none()).then(|| {
+                views::sidebar(
+                    s,
+                    t,
+                    if narrow {
+                        width
+                    } else {
+                        (width * 0.266).clamp(284., 358.)
+                    },
+                )
+            }))
+            .children((!narrow).then(|| el().w(1.).h_full().fill(t.line)))
+            .children((!narrow || a.open.is_some()).then(|| views::content(s, t, narrow)))
+    } else {
+        dialogs::signin(s, t)
+    };
+    let mut root = col().key("wren").w_full().h_full().fill(t.bg).child(main);
+    if let Some(overlay) = &a.overlay
+        && (a.is_signed_in() || !matches!(overlay, Overlay::Settings))
+    {
+        root = root.child(dialogs::overlay(s, t, overlay, width, height));
+    }
+    if let Some(toast) = a.toasts.last()
+        && a.overlay.is_none()
+    {
+        let w = (width - 32.).min(520.);
+        root = root.child(
+            row()
+                .absolute((width - w) * 0.5, height - 88.)
+                .w(w)
+                .px(14.)
+                .py(9.)
+                .center_y()
+                .gap(8.)
+                .radius(10.)
+                .fill(t.active)
+                .border(1., t.line)
+                .child(
+                    label_text(&toast.text, 13., 500., t.fg)
+                        .w(0.)
+                        .grow(1.)
+                        .max_lines(3),
+                )
+                .child(t.tool(&X, "Dismiss", Action::DismissToast(toast.id))),
+        );
+    }
+    root
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        backend::{Backend, Command, Event, Waker},
+        paths::AppDirs,
+        settings::Settings,
+    };
+    use rune::{Env, Runtime};
+
+    fn demo() -> Runtime<State> {
+        let app = App::new(
+            AppDirs::under(std::path::Path::new("unused")),
+            Settings::default(),
+            Waker::default(),
+            true,
+        );
+        let mut rt = Runtime::new(
+            State::new(app),
+            view,
+            (1200., 760.),
+            Env {
+                scale: 1.,
+                system_dark: true,
+            },
+        );
+        rt.poll = Some(poll);
+        rt.on_key = Some(key);
+        rt.frame(0.);
+        rt
+    }
+    fn click(rt: &mut Runtime<State>, name: &str) {
+        let (x, y) = rt.find(name).unwrap_or_else(|| panic!("missing {name}"));
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1. / 60.);
+    }
+    #[test]
+    fn native_navigation_and_permissions() {
+        let mut rt = demo();
+        for (tab, section) in [
+            ("Teams", Section::Teams),
+            ("Calendar", Section::Calendar),
+            ("Calls", Section::Calls),
+            ("Chats", Section::Chats),
+        ] {
+            click(&mut rt, tab);
+            assert_eq!(rt.state.app.section, section);
+        }
+        click(&mut rt, "settings");
+        assert_eq!(rt.state.app.overlay, Some(Overlay::Settings));
+        click(&mut rt, "Permissions");
+        assert!(rt.state.page == Page::Permissions);
+        assert!(rt.find("grant-remaining").is_none());
+        click(&mut rt, "close-dialog");
+        assert!(rt.state.app.overlay.is_none());
+    }
+    #[test]
+    fn composer_paste_and_send_survive_resize() {
+        let mut rt = demo();
+        let id = rt.state.app.open.clone().unwrap();
+        let before = rt.state.app.conversations[&id].messages.len();
+        rt.set_viewport((500., 600.), 1.);
+        rt.frame(1. / 60.);
+        assert!(rt.find("chat-list").is_none());
+        click(&mut rt, "composer");
+        rt.paste("Rune test 🐦");
+        rt.frame(1. / 60.);
+        assert_eq!(rt.state.fields.composer.text, "Rune test 🐦");
+        click(&mut rt, "send");
+        assert!(rt.state.fields.composer.text.is_empty());
+        let msgs = &rt.state.app.conversations[&id].messages;
+        assert_eq!(msgs.len(), before + 1);
+        assert_eq!(msgs.last().unwrap().body.to_plain(), "Rune test 🐦");
+    }
+    #[test]
+    fn filter_and_account_drafts_are_isolated() {
+        let mut rt = demo();
+        click(&mut rt, "filter");
+        rt.paste("Lovelace");
+        rt.frame(1. / 60.);
+        // Ada is in two group chats as well as her direct conversation.
+        assert_eq!(rt.state.chat_indices.len(), 3);
+        click(&mut rt, "composer");
+        rt.paste("private draft");
+        rt.frame(1. / 60.);
+        rt.update(|s, _| s.action(Action::SwitchAccount(1)));
+        assert!(rt.state.fields.composer.text.is_empty());
+        assert!(rt.state.fields.filter.text.is_empty());
+        rt.update(|s, _| s.action(Action::SwitchAccount(0)));
+        assert_eq!(rt.state.fields.composer.text, "private draft");
+    }
+    #[test]
+    fn waiting_screen_reopens_the_same_authorization_on_a_small_window() {
+        let (backend, mut commands) = Backend::recording();
+        let mut app = App::with_backend(
+            AppDirs::under(std::path::Path::new("unused")),
+            Settings::default(),
+            Waker::default(),
+            backend,
+            false,
+        );
+        let url =
+            "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize?state=fixture";
+        app.auth = AuthStatus::WaitingForBrowser { url: url.into() };
+        let mut rt = Runtime::new(
+            State::new(app),
+            view,
+            (380., 420.),
+            Env {
+                scale: 1.,
+                system_dark: true,
+            },
+        );
+        rt.poll = Some(poll);
+        rt.frame(0.);
+        click(&mut rt, "reopen-sign-in");
+        let mut reopened = false;
+        while let Ok(command) = commands.try_recv() {
+            match command {
+                Command::ReopenSignIn { url: pending } => {
+                    assert_eq!(pending, url);
+                    assert!(!reopened);
+                    reopened = true;
+                }
+                Command::SignIn { .. } => panic!("do not replace the pending sign-in"),
+                _ => {}
+            }
+        }
+        assert!(reopened);
+    }
+
+    #[test]
+    fn request_only_missing_user_scopes_then_display_grants() {
+        let (backend, mut commands) = Backend::recording();
+        let mut app = App::with_backend(
+            AppDirs::under(std::path::Path::new("unused")),
+            Settings::default(),
+            Waker::default(),
+            backend,
+            false,
+        );
+        app.auth = AuthStatus::SignedIn {
+            account: "me".into(),
+            name: "Example".into(),
+            username: "user".into(),
+        };
+        app.granted = "User.Read".into();
+        let mut s = State::new(app);
+        s.permissions();
+        s.action(Action::RequestUserScopes);
+        assert!(matches!(commands.try_recv(), Ok(Command::PresenceActive)));
+        let Command::SignIn {
+            extra_scopes,
+            device_code: false,
+        } = commands.try_recv().unwrap()
+        else {
+            panic!("expected interactive sign-in")
+        };
+        assert_eq!(
+            extra_scopes,
+            [
+                "Chat.Create",
+                "Files.ReadWrite",
+                "Presence.ReadWrite",
+                "OnlineMeetings.Read"
+            ]
+        );
+        s.app.handle(Event::Granted(extra_scopes.join(" ")), &s.ctx);
+        s.action(Action::RequestUserScopes);
+        assert!(commands.try_recv().is_err());
+        assert!(!s.app.has_scope(crate::auth::CHANNEL_READ_SCOPE));
+    }
+}

@@ -69,13 +69,14 @@ permissions**, add:
 | `ChannelMessage.Read.All` *(optional)* | Reading channel posts | **Yes** |
 
 `openid`, `profile` and `offline_access` are added automatically during
-sign-in. Wren requests the optional permissions only when someone first uses
-the feature. Add them here anyway: a tenant that blocks user consent can then
-approve everything at once.
+sign-in. Wren requests optional permissions on first use. A signed-in
+person can also open **Settings → Permissions → Request remaining permissions**
+to request the four personal feature permissions together. Include the
+optional scopes in the registration so administrators can review them.
 
-Then select **Grant admin consent for <your organisation>** if you are an
-administrator. Otherwise send your administrator the link Wren shows under
-**Settings → App registration** (`…/adminconsent?client_id=…`).
+Channel access requires administrator approval. An authorised administrator
+can review the delegated permissions under **API permissions** in Entra.
+User consent in Wren applies to the signed-in person only.
 
 [permissions.md](permissions.md) explains each permission and the
 endpoints that use it.

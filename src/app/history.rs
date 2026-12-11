@@ -30,7 +30,7 @@ impl HistoryLayout {
         self.valid = false;
     }
 
-    pub(crate) fn prepare(
+    pub fn prepare(
         &mut self,
         messages: &[Message],
         width: f32,
@@ -101,11 +101,11 @@ impl HistoryLayout {
         }
     }
 
-    pub(crate) fn flags(&self, index: usize) -> (bool, bool) {
+    pub fn flags(&self, index: usize) -> (bool, bool) {
         (self.rows[index].day, self.rows[index].grouped)
     }
 
-    pub(crate) fn prefix(&self, mut end: usize) -> f32 {
+    pub fn prefix(&self, mut end: usize) -> f32 {
         let mut sum = 0.0;
         while end > 0 {
             sum += self.sums[end];
@@ -114,7 +114,7 @@ impl HistoryLayout {
         sum as f32
     }
 
-    pub(crate) fn total(&self) -> f32 {
+    pub fn total(&self) -> f32 {
         self.prefix(self.rows.len())
     }
 
@@ -133,11 +133,11 @@ impl HistoryLayout {
         index.min(self.rows.len())
     }
 
-    pub(crate) fn visible(&self, top: f32, bottom: f32) -> std::ops::Range<usize> {
+    pub fn visible(&self, top: f32, bottom: f32) -> std::ops::Range<usize> {
         self.row_at(top.max(0.0))..(self.row_at(bottom.max(0.0)) + 1).min(self.rows.len())
     }
 
-    pub(crate) fn measure(&mut self, index: usize, height: f32) {
+    pub fn measure(&mut self, index: usize, height: f32) {
         let row = &mut self.rows[index];
         let height = height + if row.day { DAY_DIVIDER } else { 0.0 };
         if height == row.height {

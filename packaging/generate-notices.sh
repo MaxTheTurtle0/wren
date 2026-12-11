@@ -17,6 +17,7 @@ mkdir -p "$work/licenses/fonts"
 cargo about generate --locked --workspace --fail packaging/licenses.hbs -o "$work/licenses/dependencies.txt"
 cargo metadata --locked --format-version 1 > "$work/metadata.json"
 python3 - "$work" <<'PY'
+import hashlib
 import json
 import re
 import shutil
@@ -31,17 +32,24 @@ report = (work / "licenses/dependencies.txt").read_text()
 # standalone license text, even in its source repository. Every other crate
 # must retain upstream license texts rather than fall back to SPDX templates.
 fallbacks = set(re.findall(r"SPDX template attribution: (.+)", report))
-if fallbacks - {"dispatch 0.2.0"}:
+# Rune vendors AccessKit adapters without the upstream LICENSE-MIT file.
+# Include the exact file used by the registry AccessKit crates above.
+adapters = {f"{p['name']} {p['version']}" for p in packages
+            if p["name"].startswith("rune-accesskit-") and p["repository"] == "https://github.com/AccessKit/accesskit"}
+if adapters & fallbacks:
+    license_text = Path("packaging/accesskit-MIT.txt").read_bytes()
+    assert hashlib.sha256(license_text).hexdigest() == "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    with (work / "licenses/dependencies.txt").open("a") as out:
+        print("\nAccessKit adapters in Rune\n" + "\n".join(sorted(adapters)), file=out)
+        print(license_text.decode(), file=out)
+if fallbacks - adapters - {"dispatch 0.2.0"}:
     raise SystemExit(f"Missing upstream license notices: {sorted(fallbacks)}")
-fonts = next(p for p in packages if p["name"] == "epaint_default_fonts")
-source = Path(fonts["manifest_path"]).parent / "fonts"
-for upstream, notice in {
-    "Hack-Regular.txt": "Hack-Regular.txt",
-    "OFL.txt": "NotoEmoji-OFL.txt",
-    "UFL.txt": "Ubuntu-UFL.txt",
-    "emoji-icon-font-mit-license.txt": "emoji-icon-font-MIT.txt",
-}.items():
-    shutil.copyfile(source / upstream, work / "licenses/fonts" / notice)
+# Normalize CRLF from vendored Windows license files.
+report_path = work / "licenses/dependencies.txt"
+report_path.write_text(report_path.read_text().rstrip() + "\n")
+# Retain the historical egui font notices for the separately buildable 0.2 client.
+for notice in Path("licenses/fonts").glob("*.txt"):
+    shutil.copyfile(notice, work / notice)
 
 # Newer dpi includes libm code under an additional MIT notice. Preserve it
 # even though dpi's package-level license allows choosing Apache-2.0.
