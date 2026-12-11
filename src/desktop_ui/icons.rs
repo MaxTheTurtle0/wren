@@ -1,4 +1,5 @@
 use super::Icon;
+pub static WREN: Icon = Icon::svg("wren", include_str!("../../packaging/icons/wren.svg"));
 pub static MESSAGE_CIRCLE: Icon = Icon::svg(
     "message-circle",
     include_str!("../../assets/icons/message-circle.svg"),

@@ -107,6 +107,8 @@ pub(super) fn overlay(s: &State, t: Theme, overlay: &Overlay, width: f32, height
                 ("Refresh", "⌘ R"),
                 ("Send message", "Enter"),
                 ("New line", "Shift + Enter"),
+                #[cfg(target_os = "macos")]
+                ("Toggle full screen", "⌃ ⌘ F"),
                 ("Dismiss", "Esc"),
             ];
             let items = shortcuts.into_iter().map(|(name, key)| {

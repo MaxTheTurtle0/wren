@@ -1,6 +1,6 @@
 # Feature support
 
-Wren 0.3.2 uses Rune throughout. The Graph capabilities below carry forward
+Wren 0.3.3 uses Rune throughout. The Graph capabilities below carry forward
 from 0.2. Earlier live acceptance results describe the build tested at the
 time. The Rune client supports Dark, Light and System. It uses fitted image
 previews and a standalone performance probe. The previous named palettes,
@@ -73,7 +73,7 @@ previews and a standalone performance probe. The previous named palettes,
 | Profile photos | Works | Lazy, cached 7 days |
 | Multiple accounts | Works | Add from the account menu or Settings; ⌘⇧A switches. Each account has its own backend, cache, credentials and push connection. Notifications can arrive from background accounts. Signing in to an account twice keeps one |
 | Light, dark and system theme | Works | Settings → Preferences |
-| Keyboard shortcuts, ⌘K switcher | Works | ⌘/ lists them |
+| Keyboard shortcuts, ⌘K switcher | Works | ⌘/ lists them. On macOS, ⌃⌘F toggles full screen. |
 | Tray / menu-bar item, keep running | Works | Off by default; with a self-hosted relay, push notifications continue while the window is closed |
 | Desktop notifications | Works | notify-rust |
 | Single running instance | Works | fastframe-instance |

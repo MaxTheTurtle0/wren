@@ -145,6 +145,12 @@ fn main() -> anyhow::Result<()> {
         state.permissions();
     }
     let mut window = spec(size).with_state(state);
+    #[cfg(target_os = "macos")]
+    {
+        window = window
+            .titlebar(rune::Titlebar::new(58.))
+            .on_key_capture(|_, event, tx| wren::desktop_ui::full_screen_shortcut(event, tx));
+    }
     window = window.on_placement(|s, p, _| {
         s.placement(p);
         false

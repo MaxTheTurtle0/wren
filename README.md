@@ -9,7 +9,7 @@ Rust and Rune. No browser engine. Works with Microsoft Teams through Microsoft's
 
 ![Wren in dark mode](docs/screenshots/chats-dark.png)
 
-> **Status: early preview (0.3.2).** The interface, sign-in, Graph integration
+> **Status: early preview (0.3.3).** The interface, sign-in, Graph integration
 > and cache are tested against mocks. The maintainer has also completed the
 > live-account acceptance checks, including real push notifications. See
 > [what works and what was verified](docs/features.md) for the verified scope
@@ -90,7 +90,7 @@ APIs serve work and school accounts only.
 
 | Platform | Command |
 |---|---|
-| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.2` |
+| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.3` |
 | Linux | `cargo build --release && packaging/linux/install.sh` (installs to `~/.local`) |
 | Windows | `cargo build --release` (icon and version embedded by `build.rs`) |
 
@@ -111,6 +111,8 @@ development and can ask for approval again after each replacement. See
 `Shift Enter` new line · `@` mention · `↑` edit last message · `⌘R` refresh ·
 `⌘,` settings · `⌘/` all shortcuts. (`⌘` is Ctrl on
 Windows and Linux.)
+
+On macOS, `⌃⌘F` enters or leaves full screen, including while typing a message.
 
 Select a mention suggestion to insert it in the composer. The chat list
 supports All, Unread and Groups, with a text filter inside each view.

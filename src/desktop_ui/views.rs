@@ -1,5 +1,5 @@
 use super::*;
-pub(super) fn sidebar(s: &State, t: Theme, width: f32) -> El {
+pub(super) fn sidebar(s: &State, t: Theme, width: f32, inset: f32) -> El {
     let a = &s.app;
     let mut nav = row().w_full().gap(3.);
     for (section, i, name) in [
@@ -37,8 +37,12 @@ pub(super) fn sidebar(s: &State, t: Theme, width: f32) -> El {
             row()
                 .center_y()
                 .h(34.)
+                .window_drag()
+                .motion(rune::Spring::NONE)
+                .pl(inset)
                 .gap(8.)
-                .child(label_text("Wren", 20., 600., t.fg))
+                .child(icon(&WREN, 28.).key("wren-logo"))
+                .child(line("Wren", 15., 600., t.fg).key("wren-title"))
                 .child(space())
                 .child(
                     t.tool(&SEARCH, "Search messages", Action::OpenSwitcher)
@@ -57,6 +61,7 @@ pub(super) fn sidebar(s: &State, t: Theme, width: f32) -> El {
         Section::Calls => calls(s, t),
     };
     col()
+        .key("sidebar")
         .w(width)
         .h_full()
         .fill(t.rail)
@@ -334,10 +339,10 @@ fn calls(s: &State, t: Theme) -> El {
     }
     list
 }
-pub(super) fn content(s: &State, t: Theme, narrow: bool) -> El {
-    let mut pane = col().w(0.).grow(1.).h_full();
+pub(super) fn content(s: &State, t: Theme, width: f32, back_inset: Option<f32>) -> El {
+    let mut pane = col().key("content").w(0.).grow(1.).h_full();
     if let Some(id) = &s.app.open {
-        pane = pane.child(conversation(s, t, id, narrow));
+        pane = pane.child(conversation(s, t, id, width, back_inset));
     } else if s.app.section == Section::Calendar
         && let Some(m) = s
             .app
@@ -434,7 +439,13 @@ pub(super) fn content(s: &State, t: Theme, narrow: bool) -> El {
     }
     pane
 }
-fn conversation(s: &State, t: Theme, id: &ConversationId, narrow: bool) -> El {
+fn conversation(
+    s: &State,
+    t: Theme,
+    id: &ConversationId,
+    width: f32,
+    back_inset: Option<f32>,
+) -> El {
     let a = &s.app;
     let title = a.title_of(id);
     let chat = id.chat_id().and_then(|v| a.chat(v));
@@ -455,10 +466,16 @@ fn conversation(s: &State, t: Theme, id: &ConversationId, narrow: bool) -> El {
         });
     let mut head = row()
         .h(72.)
-        .px(if narrow { 12. } else { 24. })
+        .window_drag()
+        .motion(rune::Spring::NONE)
+        .pl(back_inset.map_or(24., |inset| inset + 12.))
+        .pr(if back_inset.is_some() { 12. } else { 24. })
         .center_y()
         .gap(12.)
-        .children(narrow.then(|| t.tool(&ARROW_LEFT, "Back", Action::CloseConversation)))
+        .children(back_inset.map(|_| {
+            t.tool(&ARROW_LEFT, "Back", Action::CloseConversation)
+                .key("back")
+        }))
         .child(t.avatar(s, &title, peer.map(|p| p.user_id.as_str()), 36.))
         .child(
             col()
@@ -584,7 +601,7 @@ fn conversation(s: &State, t: Theme, id: &ConversationId, narrow: bool) -> El {
             .padding(24.)
         }))
         .child(messages);
-    body.child(history).child(composer(s, t, id, &title))
+    body.child(history).child(composer(s, t, id, &title, width))
 }
 impl State {
     fn message(&self, n: usize) -> &Message {
@@ -864,7 +881,7 @@ fn rich(s: &State, t: Theme, m: &Message) -> El {
     }
     body
 }
-fn composer(s: &State, t: Theme, id: &ConversationId, title: &str) -> El {
+fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -> El {
     let a = &s.app;
     let mut box_ui = col()
         .fill(t.field)
@@ -967,15 +984,22 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str) -> El {
                 .on_press(|s: &mut State| s.emoji = !s.emoji),
         )
         .child(space())
-        .child(line("⇧ Enter for a new line", 11., 400., t.muted))
         .child(
-            t.control("Send")
-                .key("send")
-                .w(36.)
-                .fill(t.accent)
-                .hover_fill(t.accent.alpha(0.85))
-                .child(glyph(&SEND, 16., t.on_accent))
-                .on_press(|s: &mut State| s.send()),
+            row()
+                .center_y()
+                .gap(16.)
+                .children((width >= 430.).then(|| {
+                    line("⇧ Enter for a new line", 11., 400., t.muted).key("newline-hint")
+                }))
+                .child(
+                    t.control("Send")
+                        .key("send")
+                        .w(36.)
+                        .fill(t.accent)
+                        .hover_fill(t.accent.alpha(0.85))
+                        .child(glyph(&SEND, 16., t.on_accent))
+                        .on_press(|s: &mut State| s.send()),
+                ),
         );
     if s.emoji {
         box_ui = box_ui.child(row().gap(5.).children(QUICK_REACTIONS.into_iter().map(|v| {

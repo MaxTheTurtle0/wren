@@ -352,6 +352,21 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     }
     dirty
 }
+/// Capture before the focused text field can handle Control-F as cursor movement.
+#[cfg(any(target_os = "macos", test))]
+pub fn full_screen_shortcut(event: &KeyEvent, tx: &mut Tx) -> bool {
+    let mods = event.mods;
+    let f = matches!(event.key, Key::Command('f' | 'F' | '\u{6}'))
+        || matches!(&event.key, Key::Text(s) if s.eq_ignore_ascii_case("f") || s == "\u{6}");
+    if !f || !mods.cmd || !mods.ctrl || mods.alt || mods.shift {
+        return false;
+    }
+    if !tx.key_repeat() {
+        tx.toggle_full_screen();
+    }
+    true
+}
+
 fn key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
     match e.key {
         Key::Command('q') => tx.quit(),
@@ -622,23 +637,23 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     });
     let (width, height) = cx.window_size();
     let narrow = width < 760.;
+    let inset = cx.titlebar_inset();
     let main = if a.shows_workspace() {
+        let sidebar = if narrow {
+            width
+        } else {
+            (width * 0.266).clamp(284., 358.)
+        };
+        let pane_width = if narrow { width } else { width - sidebar - 1. };
         row()
             .w_full()
             .h_full()
-            .children((!narrow || a.open.is_none()).then(|| {
-                views::sidebar(
-                    s,
-                    t,
-                    if narrow {
-                        width
-                    } else {
-                        (width * 0.266).clamp(284., 358.)
-                    },
-                )
-            }))
+            .children((!narrow || a.open.is_none()).then(|| views::sidebar(s, t, sidebar, inset)))
             .children((!narrow).then(|| el().w(1.).h_full().fill(t.line)))
-            .children((!narrow || a.open.is_some()).then(|| views::content(s, t, narrow)))
+            .children(
+                (!narrow || a.open.is_some())
+                    .then(|| views::content(s, t, pane_width, narrow.then_some(inset))),
+            )
     } else {
         dialogs::signin(s, t)
     };
@@ -712,6 +727,51 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1. / 60.);
     }
+    #[test]
+    fn header_tracks_window_controls_and_compact_navigation() {
+        let mut rt = demo();
+        rt.set_titlebar_inset(80.);
+        rt.set_viewport((760., 600.), 2.);
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        let logo = rt.find("wren-logo").unwrap().0;
+        assert!(logo - 14. >= 92.);
+        assert!(rt.find("wren-title").unwrap().0 > logo + 14.);
+        assert!(rt.find("search").unwrap().0 > rt.find("wren-title").unwrap().0 + 40.);
+        let hint = rt.presented("newline-hint").unwrap().0;
+        let send = rt.presented("send").unwrap().0;
+        assert!((send[0] - hint[0] - hint[2] - 16.).abs() < 1.);
+        rt.set_titlebar_inset(0.);
+        rt.frame(1. / 60.);
+        assert!((logo - rt.find("wren-logo").unwrap().0 - 80.).abs() < 1.);
+        rt.set_titlebar_inset(80.);
+        rt.set_viewport((380., 600.), 2.);
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        assert!(rt.find("back").unwrap().0 - 16. >= 92.);
+        assert!(rt.find("newline-hint").is_none());
+        assert!(rt.find("send").is_some());
+        click(&mut rt, "back");
+        assert!(rt.find("wren-logo").unwrap().0 - 14. >= 92.);
+    }
+
+    #[test]
+    fn control_command_f_requires_both_modifiers() {
+        let mut tx = Tx::default();
+        let mut event = KeyEvent {
+            key: Key::Command('f'),
+            mods: Default::default(),
+        };
+        event.mods.cmd = true;
+        assert!(!full_screen_shortcut(&event, &mut tx));
+        event.mods.ctrl = true;
+        assert!(full_screen_shortcut(&event, &mut tx));
+        event.key = Key::Text("F".into());
+        assert!(full_screen_shortcut(&event, &mut tx));
+        event.mods.cmd = false;
+        assert!(!full_screen_shortcut(&event, &mut tx));
+    }
+
     #[test]
     fn native_navigation_and_permissions() {
         let mut rt = demo();
