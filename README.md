@@ -9,7 +9,7 @@ Rust and Rune. No browser engine. Works with Microsoft Teams through Microsoft's
 
 ![Wren in dark mode](docs/screenshots/chats-dark.png)
 
-> **Status: early preview (0.3.3).** The interface, sign-in, Graph integration
+> **Status: early preview (0.3.4).** The interface, sign-in, Graph integration
 > and cache are tested against mocks. The maintainer has also completed the
 > live-account acceptance checks, including real push notifications. See
 > [what works and what was verified](docs/features.md) for the verified scope
@@ -90,7 +90,7 @@ APIs serve work and school accounts only.
 
 | Platform | Command |
 |---|---|
-| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.3` |
+| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.4` |
 | Linux | `cargo build --release && packaging/linux/install.sh` (installs to `~/.local`) |
 | Windows | `cargo build --release` (icon and version embedded by `build.rs`) |
 
@@ -106,7 +106,7 @@ development and can ask for approval again after each replacement. See
 
 ## Keyboard
 
-`⌘K` jump anywhere or search messages · `⌘N` new chat · `⌘1–4` sections ·
+`⌘B` toggle the sidebar · `⌘K` jump anywhere or search messages · `⌘N` new chat · `⌘1–4` sections ·
 `Alt ↑/↓` previous or next conversation · `⌘⇧A` next account · `Enter` send ·
 `Shift Enter` new line · `@` mention · `↑` edit last message · `⌘R` refresh ·
 `⌘,` settings · `⌘/` all shortcuts. (`⌘` is Ctrl on
@@ -116,7 +116,7 @@ On macOS, `⌃⌘F` enters or leaves full screen, including while typing a messa
 
 Select a mention suggestion to insert it in the composer. The chat list
 supports All, Unread and Groups, with a text filter inside each view.
-Below 760 points, use Back to switch between the conversation and the list.
+Below 760 points, `⌘B` switches between the open conversation and the list.
 The account button opens account and status settings. Choose Dark in
 Preferences for a black sidebar and a charcoal conversation pane.
 

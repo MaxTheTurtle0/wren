@@ -339,10 +339,33 @@ fn calls(s: &State, t: Theme) -> El {
     }
     list
 }
-pub(super) fn content(s: &State, t: Theme, width: f32, back_inset: Option<f32>) -> El {
+fn show_sidebar(t: Theme) -> El {
+    t.control("Show sidebar")
+        .key("show-sidebar")
+        .w(32.)
+        .child(glyph(&PANEL_LEFT, 17., t.muted))
+        .on_press(|s: &mut State, tx: &mut Tx| {
+            s.sidebar_hidden = false;
+            tx.instant();
+        })
+}
+
+pub(super) fn content(s: &State, t: Theme, width: f32, leading_inset: Option<f32>) -> El {
     let mut pane = col().key("content").w(0.).grow(1.).h_full();
+    if s.app.open.is_none()
+        && let Some(inset) = leading_inset
+    {
+        pane = pane.child(
+            row()
+                .h(58.)
+                .pl(inset + 12.)
+                .center_y()
+                .window_drag()
+                .child(show_sidebar(t)),
+        );
+    }
     if let Some(id) = &s.app.open {
-        pane = pane.child(conversation(s, t, id, width, back_inset));
+        pane = pane.child(conversation(s, t, id, width, leading_inset));
     } else if s.app.section == Section::Calendar
         && let Some(m) = s
             .app
@@ -444,7 +467,7 @@ fn conversation(
     t: Theme,
     id: &ConversationId,
     width: f32,
-    back_inset: Option<f32>,
+    leading_inset: Option<f32>,
 ) -> El {
     let a = &s.app;
     let title = a.title_of(id);
@@ -468,13 +491,17 @@ fn conversation(
         .h(72.)
         .window_drag()
         .motion(rune::Spring::NONE)
-        .pl(back_inset.map_or(24., |inset| inset + 12.))
-        .pr(if back_inset.is_some() { 12. } else { 24. })
+        .pl(leading_inset.map_or(24., |inset| inset + 12.))
+        .pr(if leading_inset.is_some() { 12. } else { 24. })
         .center_y()
         .gap(12.)
-        .children(back_inset.map(|_| {
-            t.tool(&ARROW_LEFT, "Back", Action::CloseConversation)
-                .key("back")
+        .children(leading_inset.map(|_| {
+            if width < COMPACT_WIDTH {
+                t.tool(&ARROW_LEFT, "Back", Action::CloseConversation)
+                    .key("back")
+            } else {
+                show_sidebar(t)
+            }
         }))
         .child(t.avatar(s, &title, peer.map(|p| p.user_id.as_str()), 36.))
         .child(

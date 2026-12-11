@@ -1,4 +1,8 @@
 use super::Icon;
+pub static PANEL_LEFT: Icon = Icon::svg(
+    "panel-left",
+    include_str!("../../assets/icons/panel-left.svg"),
+);
 pub static WREN: Icon = Icon::svg("wren", include_str!("../../packaging/icons/wren.svg"));
 pub static MESSAGE_CIRCLE: Icon = Icon::svg(
     "message-circle",

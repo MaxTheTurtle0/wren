@@ -102,6 +102,14 @@ pub(super) fn overlay(s: &State, t: Theme, overlay: &Overlay, width: f32, height
         Overlay::Shortcuts => {
             let shortcuts = [
                 ("Search", "⌘ K"),
+                (
+                    "Toggle sidebar",
+                    if cfg!(target_os = "macos") {
+                        "⌘ B"
+                    } else {
+                        "Ctrl B"
+                    },
+                ),
                 ("New chat", "⌘ N"),
                 ("Settings", "⌘ ,"),
                 ("Refresh", "⌘ R"),

@@ -8840,7 +8840,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 MIT License (MIT)
 
 Used by:
-  wren 0.3.3 <https://github.com/MaxTheTurtle0/wren>
+  wren 0.3.4 <https://github.com/MaxTheTurtle0/wren>
 
 MIT License
 
@@ -9684,7 +9684,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  wren 0.3.3 <https://github.com/MaxTheTurtle0/wren>
+  wren 0.3.4 <https://github.com/MaxTheTurtle0/wren>
   wren-relay 0.1.0 <https://github.com/MaxTheTurtle0/wren>
 
 MIT License
@@ -10277,7 +10277,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  wren 0.3.3 <https://github.com/MaxTheTurtle0/wren>
+  wren 0.3.4 <https://github.com/MaxTheTurtle0/wren>
   accesskit 0.25.2 <https://github.com/AccessKit/accesskit>
     Author: The AccessKit contributors
     Source: registry+https://github.com/rust-lang/crates.io-index

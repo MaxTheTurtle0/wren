@@ -91,6 +91,8 @@ enum Page {
     Preferences,
     Calls,
 }
+const COMPACT_WIDTH: f32 = 760.;
+
 pub struct State {
     pub app: App,
     ctx: UiContext,
@@ -102,6 +104,9 @@ pub struct State {
     dirty: bool,
     revision: u64,
     emoji: bool,
+    sidebar_hidden: bool,
+    compact: bool,
+    compact_list: bool,
     notified: Arc<std::sync::atomic::AtomicBool>,
     chat_indices: Vec<usize>,
     current_day: i64,
@@ -121,6 +126,9 @@ impl State {
             dirty: true,
             revision: 0,
             emoji: false,
+            sidebar_hidden: false,
+            compact: false,
+            compact_list: false,
             notified: Default::default(),
             chat_indices: Vec::new(),
             current_day: time::now(),
@@ -136,6 +144,7 @@ impl State {
         self.app.overlay = Some(Overlay::Settings);
     }
     pub fn placement(&mut self, p: rune::WindowPlacement) {
+        self.compact = p.logical_content_size().0 < COMPACT_WIDTH;
         if p.minimized || p.full_screen || p.maximized {
             self.ctx.frame = None;
             return;
@@ -169,6 +178,7 @@ impl State {
         self.app.window_event(focused, false, &self.ctx);
     }
     fn restore(&mut self) {
+        self.compact_list = false;
         let a = &self.app;
         self.fields.composer = TextEdit::new(
             a.open
@@ -220,6 +230,15 @@ impl State {
                 | Action::Send { .. }
                 | Action::SignOut
         );
+        if matches!(a, Action::Navigate(_) | Action::SwitchAccount(_)) {
+            self.sidebar_hidden = false;
+        }
+        if matches!(
+            a,
+            Action::OpenConversation(_) | Action::OpenMessage { .. } | Action::Navigate(_)
+        ) {
+            self.compact_list = false;
+        }
         if matches!(a, Action::OpenSwitcher | Action::OpenNewChat) {
             self.fields.query = TextEdit::default();
             self.fields.topic = TextEdit::default();
@@ -352,9 +371,36 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     }
     dirty
 }
-/// Capture before the focused text field can handle Control-F as cursor movement.
+/// Window shortcuts take precedence over a focused field's editing commands.
+pub fn window_shortcut(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
+    #[cfg(target_os = "macos")]
+    if full_screen_shortcut(event, tx) {
+        return true;
+    }
+    let m = event.mods;
+    if matches!(event.key, Key::Command('b' | 'B'))
+        && m.cmd
+        && !m.alt
+        && !m.shift
+        && !(cfg!(target_os = "macos") && m.ctrl)
+        && s.app.shows_workspace()
+        && s.app.overlay.is_none()
+    {
+        if !tx.key_repeat() {
+            if s.compact {
+                s.compact_list = !s.compact_list;
+            } else {
+                s.sidebar_hidden = !s.sidebar_hidden;
+            }
+            tx.instant();
+        }
+        return true;
+    }
+    false
+}
+
 #[cfg(any(target_os = "macos", test))]
-pub fn full_screen_shortcut(event: &KeyEvent, tx: &mut Tx) -> bool {
+fn full_screen_shortcut(event: &KeyEvent, tx: &mut Tx) -> bool {
     let mods = event.mods;
     let f = matches!(event.key, Key::Command('f' | 'F' | '\u{6}'))
         || matches!(&event.key, Key::Text(s) if s.eq_ignore_ascii_case("f") || s == "\u{6}");
@@ -636,23 +682,29 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         _ => true,
     });
     let (width, height) = cx.window_size();
-    let narrow = width < 760.;
+    let narrow = width < COMPACT_WIDTH;
     let inset = cx.titlebar_inset();
     let main = if a.shows_workspace() {
+        let show_sidebar = if narrow {
+            a.open.is_none() || s.compact_list
+        } else {
+            !s.sidebar_hidden
+        };
+        let split = show_sidebar && !narrow;
         let sidebar = if narrow {
             width
         } else {
             (width * 0.266).clamp(284., 358.)
         };
-        let pane_width = if narrow { width } else { width - sidebar - 1. };
+        let pane_width = if split { width - sidebar - 1. } else { width };
         row()
             .w_full()
             .h_full()
-            .children((!narrow || a.open.is_none()).then(|| views::sidebar(s, t, sidebar, inset)))
-            .children((!narrow).then(|| el().w(1.).h_full().fill(t.line)))
+            .children(show_sidebar.then(|| views::sidebar(s, t, sidebar, inset)))
+            .children(split.then(|| el().w(1.).h_full().fill(t.line)))
             .children(
-                (!narrow || a.open.is_some())
-                    .then(|| views::content(s, t, pane_width, narrow.then_some(inset))),
+                (!narrow || !show_sidebar)
+                    .then(|| views::content(s, t, pane_width, (!show_sidebar).then_some(inset))),
             )
     } else {
         dialogs::signin(s, t)
@@ -753,6 +805,52 @@ mod tests {
         assert!(rt.find("send").is_some());
         click(&mut rt, "back");
         assert!(rt.find("wren-logo").unwrap().0 - 14. >= 92.);
+    }
+
+    #[test]
+    fn sidebar_shortcut_keeps_the_chat_and_draft() {
+        let mut rt = demo();
+        rt.set_titlebar_inset(80.);
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        let open = rt.state.app.open.clone();
+        let mut event = KeyEvent {
+            key: Key::Command('b'),
+            mods: Default::default(),
+        };
+        event.mods.cmd = true;
+        let toggle = |rt: &mut Runtime<State>| {
+            rt.update(|s, tx| assert!(window_shortcut(s, &event, tx)));
+            rt.frame(1. / 60.);
+        };
+        click(&mut rt, "composer");
+        rt.paste("draft text");
+        rt.frame(1. / 60.);
+        let width = rt.presented("content").unwrap().0[2];
+        toggle(&mut rt);
+        assert!(rt.find("sidebar").is_none());
+        assert!(rt.presented("content").unwrap().0[2] > width);
+        assert!(rt.find("show-sidebar").unwrap().0 >= 108.);
+        toggle(&mut rt);
+        assert!(rt.find("sidebar").is_some());
+        assert_eq!(open, rt.state.app.open);
+        assert_eq!(rt.state.fields.composer.text, "draft text");
+        toggle(&mut rt);
+        click(&mut rt, "show-sidebar");
+        assert!(rt.find("sidebar").is_some());
+        rt.state.compact = true;
+        rt.set_viewport((500., 600.), 1.);
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        toggle(&mut rt);
+        assert!(rt.find("sidebar").is_some());
+        assert!(rt.find("content").is_none());
+        toggle(&mut rt);
+        assert!(rt.find("composer").is_some());
+        assert_eq!(rt.state.fields.composer.text, "draft text");
+        click(&mut rt, "back");
+        click(&mut rt, "settings");
+        rt.update(|s, tx| assert!(!window_shortcut(s, &event, tx)));
     }
 
     #[test]
