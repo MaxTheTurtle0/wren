@@ -250,6 +250,14 @@ impl Perf {
     }
 }
 
+/// The unread interval when the person entered the chat. The messages
+/// themselves may arrive later, first from disk and then from Graph.
+struct UnreadBoundary {
+    after: crate::model::Millis,
+    through: crate::model::Millis,
+    reveal: bool,
+}
+
 /// One Microsoft account: its backend and everything Wren shows for it.
 pub struct Account {
     pub backend: Backend,
@@ -275,6 +283,7 @@ pub struct Account {
     pub loading: HashSet<Resource>,
 
     pub open: Option<ConversationId>,
+    unread_boundary: Option<UnreadBoundary>,
     pub expanded_teams: HashSet<String>,
     pub selected_meeting: Option<String>,
     pub chat_filter: String,
@@ -313,6 +322,7 @@ impl Account {
             media: HashMap::new(),
             loading: HashSet::new(),
             open: None,
+            unread_boundary: None,
             expanded_teams: HashSet::new(),
             selected_meeting: None,
             chat_filter: String::new(),
@@ -340,6 +350,30 @@ impl Account {
                 .and_then(|id| id.split('.').next())
                 .unwrap_or_default(),
         }
+    }
+
+    pub(crate) fn first_unread(&self) -> Option<usize> {
+        let boundary = self.unread_boundary.as_ref()?;
+        let messages = &self.conversations.get(self.open.as_ref()?)?.messages;
+        // Confirmed messages are ordered oldest first, followed by local sends.
+        let start = messages
+            .partition_point(|m| m.delivery == Delivery::Sent && m.created <= boundary.after);
+        let me = self.me();
+        messages[start..]
+            .iter()
+            .take_while(|m| m.delivery == Delivery::Sent && m.created <= boundary.through)
+            .position(|m| !m.system && !m.deleted && !m.is_from(me))
+            .map(|offset| start + offset)
+    }
+
+    pub(crate) fn take_unread_target(&mut self) -> Option<&str> {
+        if !self.unread_boundary.as_ref()?.reveal {
+            return None;
+        }
+        let index = self.first_unread()?;
+        let row = &self.conversations[self.open.as_ref()?].messages[index];
+        self.unread_boundary.as_mut()?.reveal = false;
+        Some(&row.id)
     }
 
     /// The account's name for menus and notifications.
@@ -465,6 +499,7 @@ impl Account {
         self.media.clear();
         self.drafts.clear();
         self.open = None;
+        self.unread_boundary = None;
     }
 }
 
@@ -890,9 +925,7 @@ impl App {
         if focused && !self.window_focused {
             self.fetch_view(Trigger::Focused);
             self.fetch(Resource::MyPresence, Trigger::Focused);
-            if let Some(ConversationId::Chat(chat)) = self.open.clone() {
-                self.mark_read(&chat);
-            }
+            self.begin_reading();
         }
         self.window_focused = focused;
         let active_input = ctx.input(|i| {
@@ -934,9 +967,7 @@ impl App {
         if focused && !self.window_focused {
             self.fetch_view(Trigger::Focused);
             self.fetch(Resource::MyPresence, Trigger::Focused);
-            if let Some(ConversationId::Chat(chat)) = self.open.clone() {
-                self.mark_read(&chat);
-            }
+            self.begin_reading();
         }
         self.window_focused = focused;
         if input && focused && !self.demo {
@@ -1454,12 +1485,6 @@ impl App {
                 self.notify_message(&title, Some(author), text);
             }
         }
-        if open
-            && !cached
-            && let ConversationId::Chat(chat) = &conversation
-        {
-            self.mark_read(&chat.clone());
-        }
         // Keep the chat list's preview in step with what the chat shows.
         if let ConversationId::Chat(chat_id) = &conversation
             && let Some(last) = self
@@ -1482,6 +1507,13 @@ impl App {
             self.chats
                 .sort_by_key(|chat| std::cmp::Reverse(chat.activity()));
         }
+        if open
+            && focused
+            && !cached
+            && let ConversationId::Chat(chat) = &conversation
+        {
+            self.mark_read(chat);
+        }
         self.trim_conversations();
     }
 
@@ -1502,6 +1534,23 @@ impl App {
         entry.messages.retain(|m| m.id != local_id);
         entry.merge(vec![message], Merge::Changes);
         self.fetch(Resource::Messages(conversation), Trigger::AfterAction);
+    }
+
+    fn begin_reading(&mut self) {
+        let Some(ConversationId::Chat(id)) = self.open.clone() else {
+            return;
+        };
+        if let Some(chat) = self.chat(&id)
+            && chat.is_unread(self.me())
+            && let Some(preview) = &chat.preview
+        {
+            self.unread_boundary = Some(UnreadBoundary {
+                after: chat.last_read.unwrap_or(i64::MIN),
+                through: preview.at,
+                reveal: true,
+            });
+        }
+        self.mark_read(&id);
     }
 
     fn mark_read(&mut self, chat: &str) {
@@ -1596,6 +1645,9 @@ impl App {
                 message,
             } => {
                 self.open_conversation(conversation);
+                if let Some(boundary) = &mut self.unread_boundary {
+                    boundary.reveal = false;
+                }
                 self.jump_to = Some(message);
                 self.overlay = None;
             }
@@ -1964,6 +2016,8 @@ impl App {
             Action::SwitchAccount(index) => {
                 if index < self.accounts.len() && index != self.active {
                     self.active = index;
+                    self.unread_boundary = None;
+                    self.begin_reading();
                     self.overlay = None;
                     self.switcher = Switcher::default();
                     self.scroll_to_end = 4;
@@ -2160,6 +2214,9 @@ impl App {
         if let ConversationId::Channel { team, .. } = &conversation {
             self.expanded_teams.insert(team.clone());
         }
+        if self.open.as_ref() != Some(&conversation) {
+            self.unread_boundary = None;
+        }
         self.open = Some(conversation.clone());
         self.trim_conversations();
         if needs_cache && !self.demo {
@@ -2170,7 +2227,7 @@ impl App {
         self.scroll_to_end = 4;
         self.fetch(Resource::Messages(conversation.clone()), Trigger::Opened);
         if let ConversationId::Chat(chat) = &conversation {
-            self.mark_read(chat);
+            self.begin_reading();
             let me = self.me().to_owned();
             let members: Vec<String> = self
                 .chat(chat)
@@ -2445,6 +2502,7 @@ impl App {
         }
         self.drafts.remove(&conversation);
         if !channel_reply {
+            self.unread_boundary = None;
             self.scroll_to_end = 3;
         }
         if !demo {
@@ -3061,6 +3119,81 @@ mod tests {
         toggle_reaction(&mut reactions, "👍", "me", false);
         toggle_reaction(&mut reactions, "👍", "ada", false);
         assert!(reactions.is_empty());
+    }
+
+    #[test]
+    fn unread_boundary_survives_cache_and_live_updates_until_reopening() {
+        let (mut app, _) = app();
+        let id = ConversationId::Chat("chat".into());
+        app.chats.push(Chat {
+            id: "chat".into(),
+            last_read: Some(10),
+            preview: Some(crate::model::Preview {
+                at: 20,
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        app.open_conversation(id.clone());
+        assert!(app.take_unread_target().is_none());
+        let mut mine = message("mine", 11);
+        mine.author_id = Some("u-me".into());
+        let mut system = message("system", 12);
+        system.system = true;
+        let mut deleted = message("deleted", 13);
+        deleted.deleted = true;
+        app.on_messages(
+            id.clone(),
+            vec![
+                message("read", 10),
+                mine,
+                system,
+                deleted,
+                message("new", 17),
+            ],
+            Merge::Latest,
+            None,
+            true,
+        );
+        assert_eq!(app.take_unread_target(), Some("new"));
+        app.on_messages(
+            id.clone(),
+            vec![message("more", 20)],
+            Merge::Changes,
+            None,
+            false,
+        );
+        app.on_messages(
+            id.clone(),
+            vec![message("older", 1)],
+            Merge::Older,
+            None,
+            false,
+        );
+        assert_eq!(app.first_unread(), Some(5));
+        assert!(app.take_unread_target().is_none());
+        app.apply(Action::CloseConversation, &UiContext::default());
+        app.open_conversation(id);
+        assert_eq!(app.first_unread(), None);
+    }
+
+    #[test]
+    fn incoming_message_while_unfocused_waits_for_focus() {
+        let (mut app, mut commands) = app();
+        let id = ConversationId::Chat("chat".into());
+        app.chats.push(Chat {
+            id: "chat".into(),
+            last_read: Some(5),
+            ..Default::default()
+        });
+        app.open = Some(id.clone());
+        app.window_focused = false;
+        app.on_messages(id, vec![message("new", 10)], Merge::Changes, None, false);
+        assert!(app.chats[0].is_unread(app.me()));
+        assert!(commands.try_recv().is_err());
+        app.window_event(true, false, &UiContext::default());
+        assert_eq!(app.take_unread_target(), Some("new"));
+        assert!(!app.chats[0].is_unread(app.me()));
     }
 
     #[test]

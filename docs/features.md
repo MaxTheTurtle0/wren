@@ -1,6 +1,6 @@
 # Feature support
 
-Wren 0.3.9 uses Rune throughout. The Graph capabilities below carry forward
+Wren 0.3.10 uses Rune throughout. The Graph capabilities below carry forward
 from 0.2. Earlier live acceptance results describe the build tested at the
 time. The Rune client supports Dark, Light and System. It uses fitted image
 previews and a standalone performance probe. The previous named palettes,
@@ -26,6 +26,9 @@ previews and a standalone performance probe. The previous named palettes,
 | Quick reactions | Works | `setReaction` / `unsetReaction`; legacy names mapped to emoji |
 | Edit and delete your messages | Works | Chats: Chat.ReadWrite. Channels: needs ChannelMessage.ReadWrite (admin), hidden otherwise |
 | Mark read | Works | `markChatReadForUser` when a chat is opened |
+| New messages divider | Works | On opening an unread chat, Wren shows where the first unread incoming message starts in the loaded history. The divider stays while you catch up and clears when you send or leave the chat. |
+| Send confirmation | Works | A check means Microsoft accepted your message. Pending sends show “Sending…” and failed sends offer Retry. |
+| Other participants’ read receipts | Not possible | Microsoft Graph only exposes your own read position. |
 | Rich text: bold, italic, underline, strike, code, quotes, lists, links, mentions, emoji | Works | Native rendering of Teams HTML |
 | Inline images (hosted content) | Works | Lazy, Graph-hosted only; other hosts are never fetched (privacy). Downloads have a bounded local cache. Select Load image for a scaled preview |
 | File attachments: view | Works | Shown as file chips that open in the browser |

@@ -186,6 +186,7 @@ impl State {
         }
         if focused {
             self.app.window_hidden = false;
+            self.dirty = true;
         }
         self.app.window_event(focused, false, &self.ctx);
     }
@@ -371,6 +372,11 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     }
     if let Some(id) = s.app.jump_to.take() {
         tx.scroll_center_in_instant("history", id);
+        s.app.scroll_to_end = 0;
+    } else if let Some(target) = s.app.take_unread_target() {
+        // A short unread tail clamps to the bottom. For long backlogs, leave
+        // a little context above the divider and the rest of the pane for reading.
+        tx.scroll_key_to(format!("messages/{target}/unread-divider"), 32.);
         s.app.scroll_to_end = 0;
     } else if s.app.scroll_to_end > 0 {
         tx.scroll_to_bottom_instant("history");
@@ -1138,6 +1144,94 @@ mod tests {
         click(&mut rt, "close-dialog");
         assert!(rt.state.app.overlay.is_none());
     }
+    #[test]
+    fn unread_divider_reveals_the_first_new_virtual_row() {
+        let mut rt = demo();
+        let id = ConversationId::Chat("19:demo-katherine@unq.gbl.spaces".into());
+        rt.update(|s, _| {
+            let chat = s
+                .app
+                .chats
+                .iter_mut()
+                .find(|c| c.id == id.chat_id().unwrap())
+                .unwrap();
+            chat.last_read = Some(25);
+            chat.preview.as_mut().unwrap().at = 100;
+            s.app.conversations.get_mut(&id).unwrap().messages = (1..=100)
+                .map(|n| Message {
+                    id: format!("msg-{n}"),
+                    created: n,
+                    author: "Katherine".into(),
+                    author_id: Some("u-katherine".into()),
+                    body: crate::html::RichText::plain("Incoming"),
+                    ..Default::default()
+                })
+                .collect();
+            s.action(Action::OpenConversation(id));
+        });
+        rt.frame(1. / 60.);
+        let first = rt
+            .presented("msg-26/unread-divider")
+            .expect("visible on entry");
+        // settle_all explicitly forces stick-bottom panes to the end. Advance
+        // normal frames instead to check that the reader stays at the divider.
+        for _ in 0..12 {
+            rt.frame(1. / 60.);
+        }
+        assert_eq!(rt.presented("msg-26/unread-divider"), Some(first));
+        let (_, y) = rt
+            .find("msg-26/unread-divider")
+            .expect("first unread row mounted");
+        let [_, top, _, h] = rt.presented("history").unwrap().0;
+        assert!(
+            (top..top + h).contains(&y),
+            "divider at {y}, viewport {top} + {h}"
+        );
+        assert_eq!(
+            rt.elements()
+                .iter()
+                .filter(|e| e.key.as_deref() == Some("unread-divider"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn sent_checks_only_appear_on_confirmed_outgoing_messages() {
+        let mut rt = demo();
+        rt.update(|s, _| {
+            let id = s.app.open.clone().unwrap();
+            s.app.conversations.get_mut(&id).unwrap().messages = [
+                "sent", "grouped", "received", "deleted", "sending", "failed",
+            ]
+            .into_iter()
+            .map(|name| Message {
+                id: name.into(),
+                author_id: Some(if name == "received" { "u-ada" } else { "u-me" }.into()),
+                deleted: name == "deleted",
+                delivery: match name {
+                    "sending" => Delivery::Sending,
+                    "failed" => Delivery::Failed,
+                    _ => Delivery::Sent,
+                },
+                body: crate::html::RichText::plain(name),
+                ..Default::default()
+            })
+            .collect();
+            s.dirty = true;
+        });
+        rt.frame(1. / 60.);
+        assert!(rt.find("sent/sent-check").is_some());
+        assert!(rt.find("grouped/sent-check").is_some());
+        assert_eq!(
+            rt.elements()
+                .iter()
+                .filter(|e| e.key.as_deref() == Some("sent-check"))
+                .count(),
+            2
+        );
+    }
+
     #[test]
     fn drag_and_copy_across_paragraphs_and_messages_in_either_direction() {
         let mut rt = demo();

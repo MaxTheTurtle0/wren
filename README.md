@@ -13,7 +13,7 @@ Developer ID signing and notarization.
 
 ![Wren in dark mode](docs/screenshots/chats-dark.png)
 
-> **Status: early preview (0.3.9).** The interface, sign-in, Graph integration
+> **Status: early preview (0.3.10).** The interface, sign-in, Graph integration
 > and cache are tested against mocks. The maintainer has also completed the
 > live-account acceptance checks, including real push notifications. See
 > [what works and what was verified](docs/features.md) for the verified scope
@@ -37,6 +37,7 @@ idle sample. A separate headless scroll test with 100,000 messages took
 | | Status |
 |---|---|
 | Chats: list, unread, history, send, quote replies, reactions, edit, delete, mark read | ✅ Implemented (Graph) |
+| ✓ Sent when Microsoft accepts your message, plus a New messages divider in unread chats | ✅ Implemented |
 | New chats, @mentions in the composer, sending files (OneDrive upload and sharing) | ✅ Implemented |
 | Rich text, mentions, emoji, links, code, inline images | ✅ Implemented (native rendering of Teams HTML) |
 | Images in chats and drafts | ✅ Load a message image on demand or preview a draft image |
@@ -95,7 +96,7 @@ APIs serve work and school accounts only.
 
 | Platform | Command |
 |---|---|
-| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.9` |
+| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.10` |
 | Linux | `cargo build --release && packaging/linux/install.sh` (installs to `~/.local`) |
 | Windows | `cargo build --release` (icon and version embedded by `build.rs`) |
 

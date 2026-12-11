@@ -561,6 +561,7 @@ fn conversation(
     }
     let conv = a.conversation(id);
     let count = conv.map_or(0, |c| c.messages.len());
+    let first_unread = a.first_unread();
     let messages = col()
         .key("messages")
         // Keep drag selection continuous across rich-text blocks and virtual rows.
@@ -575,7 +576,9 @@ fn conversation(
                 let m = s.message(n);
                 let prev = n.checked_sub(1).map(|i| s.message(i));
                 let day = prev.is_none_or(|p| time::day_key(p.created) != time::day_key(m.created));
+                let unread = first_unread == Some(n);
                 let grouped = !day
+                    && !unread
                     && prev.is_some_and(|p| {
                         p.author_id == m.author_id
                             && m.created - p.created < 300_000
@@ -584,27 +587,36 @@ fn conversation(
                             && !m.system
                     });
                 let mut item = col().w_full();
-                if day {
-                    item = item.child(
-                        row()
-                            .h(46.)
-                            .center_y()
-                            .gap(16.)
-                            .px(24.)
-                            .child(el().grow(1.).h(1.).fill(t.line))
-                            .child(line(
-                                time::day_label(m.created, s.current_day),
-                                12.,
-                                500.,
-                                t.muted,
-                            ))
-                            .child(el().grow(1.).h(1.).fill(t.line)),
-                    );
+                if day || unread {
+                    let color = if unread { t.accent.alpha(0.42) } else { t.line };
+                    let rule = || el().grow(1.).h(1.).fill(color);
+                    let mut divider = row()
+                        .h(if day { 46. } else { 28. })
+                        .center_y()
+                        .gap(12.)
+                        .px(24.)
+                        .child(rule());
+                    if day {
+                        let mut date = time::day_label(m.created, s.current_day);
+                        if unread {
+                            date.push_str("  ·");
+                        }
+                        divider = divider.child(line(date, 12., 500., t.muted));
+                    }
+                    if unread {
+                        divider = divider.key("unread-divider").child(line(
+                            "New messages",
+                            12.,
+                            600.,
+                            t.accent,
+                        ));
+                    }
+                    item = item.child(divider.child(rule()));
                 }
                 item.child(message(s, t, m, grouped, false))
             },
         )
-        .virtual_rows_version((a.active, id, s.revision));
+        .virtual_rows_version((a.active, id, s.revision, first_unread));
     let history = col()
         .key("history")
         // Virtual rows need a growth stack, but messages arrive at their full height.
@@ -647,6 +659,8 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
     if m.system {
         return label_text(m.body.to_plain(), 12., 400., t.muted).padding(12.);
     }
+    let sent = mine && !m.deleted && m.delivery == Delivery::Sent;
+    let check = || glyph(&CHECK, 14., t.muted).key("sent-check").label("Sent");
     let mut content = col().w(0.).grow(1.).gap(4.);
     if !grouped {
         content = content.child(
@@ -655,7 +669,14 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
                 .gap(9.)
                 .child(line(if mine { "You" } else { &m.author }, 14., 600., t.fg))
                 .child(line(time::clock(m.created), 12., 400., t.muted))
-                .children(m.edited.then(|| line("edited", 11., 400., t.muted))),
+                .children(m.edited.then(|| line("edited", 11., 400., t.muted)))
+                .children(sent.then(|| {
+                    row()
+                        .center_y()
+                        .gap(3.)
+                        .child(check())
+                        .child(line("Sent", 12., 400., t.muted))
+                })),
         );
     }
     if let Some(sub) = &m.subject {
@@ -780,7 +801,8 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
             )));
             if expanded {
                 for reply in &m.replies {
-                    content = content.child(message(s, t, reply, false, true));
+                    content =
+                        content.child(message(s, t, reply, false, true).key(reply.id.clone()));
                 }
             }
         }
@@ -792,7 +814,11 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
         .py(if grouped { 3. } else { 10. })
         .hover_fill(t.field)
         .child(if grouped {
-            el().w(36.)
+            row()
+                .w(36.)
+                .h(20.)
+                .center()
+                .children(sent.then(|| check().help("Sent")))
         } else {
             t.avatar(s, &m.author, m.author_id.as_deref(), 36.)
         })
