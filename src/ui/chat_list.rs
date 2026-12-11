@@ -10,15 +10,37 @@ use crate::theme::{self, Icon};
 
 /// Whether a chat matches the filter: its title or any member's name.
 pub fn matches_filter(chat: &Chat, filter: &str, me: &str) -> bool {
-    let filter = filter.trim().to_lowercase();
+    matches_query(chat, &filter.trim().to_lowercase(), me)
+}
+
+fn matches_query(chat: &Chat, filter: &str, me: &str) -> bool {
     if filter.is_empty() {
         return true;
     }
-    chat.title(me).to_lowercase().contains(&filter)
+    chat.title(me).to_lowercase().contains(filter)
         || chat
             .members
             .iter()
-            .any(|m| m.display_name.to_lowercase().contains(&filter))
+            .any(|m| m.display_name.to_lowercase().contains(filter))
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    All,
+    Unread,
+    Groups,
+}
+
+impl Tab {
+    pub fn includes(self, chat: &Chat, me: &str) -> bool {
+        !chat.hidden
+            && match self {
+                Self::All => true,
+                Self::Unread => chat.is_unread(me),
+                Self::Groups => chat.kind == ChatKind::Group,
+            }
+    }
 }
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
@@ -26,21 +48,74 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     egui::Frame::new()
         .inner_margin(Margin::symmetric(12, 0))
         .show(ui, |ui| {
-            let field =
-                widgets::text_field(&mut app.chat_filter, "Filter chats", theme::regular(13.0));
-            let response = ui.add(field);
-            if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                app.chat_filter.clear();
-            }
+            ui.horizontal(|ui| {
+                let width = ui.available_width() - 40.;
+                let field =
+                    widgets::text_field(&mut app.chat_filter, "Filter chats", theme::regular(13.))
+                        .desired_width(width - 16.);
+                let response = ui.add(field);
+                if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    app.chat_filter.clear();
+                }
+                let search = widgets::icon_button(
+                    ui,
+                    &palette,
+                    Icon::Search,
+                    "Search messages and jump (⌘K)",
+                );
+                widgets::on_click(&search, &mut app.actions, Action::OpenSwitcher);
+            });
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.;
+                for (tab, label, width) in [
+                    (Tab::All, "All", 40.),
+                    (Tab::Unread, "Unread", 68.),
+                    (Tab::Groups, "Groups", 66.),
+                ] {
+                    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.), Sense::click());
+                    if response.clicked() {
+                        app.chat_tab = tab;
+                    }
+                    let active = tab == app.chat_tab;
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::SelectableLabel,
+                            true,
+                            active,
+                            label,
+                        )
+                    });
+                    let color = if active || response.hovered() || response.has_focus() {
+                        palette.text
+                    } else {
+                        palette.secondary
+                    };
+                    ui.painter().text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        label,
+                        theme::medium(13.),
+                        color,
+                    );
+                    if active || response.has_focus() {
+                        ui.painter().hline(
+                            rect.x_range().shrink(6.),
+                            rect.bottom(),
+                            egui::Stroke::new(2., palette.accent),
+                        );
+                    }
+                    response.on_hover_cursor(egui::CursorIcon::PointingHand);
+                }
+            });
         });
-    ui.add_space(8.0);
-
-    let me = app.me().to_owned();
+    ui.add_space(4.);
+    let me = app.me();
+    let query = app.chat_filter.trim().to_lowercase();
     let visible: Vec<usize> = app
         .chats
         .iter()
         .enumerate()
-        .filter(|(_, chat)| !chat.hidden && matches_filter(chat, &app.chat_filter, &me))
+        .filter(|(_, chat)| app.chat_tab.includes(chat, me) && matches_query(chat, &query, me))
         .map(|(index, _)| index)
         .collect();
     if visible.is_empty() {
@@ -53,21 +128,26 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             } else {
                 ("No chats yet", "Chats you start in Teams show up here.")
             }
+        } else if query.is_empty() && app.chat_tab == Tab::Unread {
+            ("All caught up", "You have no unread chats.")
+        } else if query.is_empty() && app.chat_tab == Tab::Groups {
+            ("No group chats", "Group conversations will appear here.")
         } else {
             ("No matches", "No chat or person matches the filter.")
         };
         widgets::empty_state(ui, &palette, Icon::Chat, title, text);
         return;
     }
+    ui.spacing_mut().item_spacing.y = 1.;
     let now = crate::time::now();
     let mut actions = Vec::new();
     egui::ScrollArea::vertical()
-        .id_salt("chat-list")
+        .id_salt(("chat-list", app.chat_tab as u8))
         .auto_shrink([false, false])
         .show_rows(ui, theme::ROW_HEIGHT, visible.len(), |ui, range| {
             for index in range {
                 let chat = &app.chats[visible[index]];
-                let response = row(ui, app, chat, &me, now);
+                let response = row(ui, app, chat, me, now);
                 if response.clicked() {
                     actions.push(Action::OpenConversation(ConversationId::Chat(
                         chat.id.clone(),
@@ -85,7 +165,7 @@ fn row(ui: &mut egui::Ui, app: &App, chat: &Chat, me: &str, now: i64) -> egui::R
     if !ui.is_rect_visible(rect) {
         return response;
     }
-    let selected = app.open.as_ref() == Some(&ConversationId::Chat(chat.id.clone()));
+    let selected = matches!(&app.open, Some(ConversationId::Chat(id)) if id == &chat.id);
     let unread = chat.is_unread(me);
     let inner = rect.shrink2(vec2(8.0, 2.0));
     if selected || response.hovered() {
@@ -100,23 +180,26 @@ fn row(ui: &mut egui::Ui, app: &App, chat: &Chat, me: &str, now: i64) -> egui::R
         );
     }
     let title = chat.title(me);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, &title)
+    });
     let avatar_rect =
         egui::Rect::from_min_size(inner.left_top() + vec2(8.0, 9.0), egui::Vec2::splat(38.0));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(avatar_rect));
-    match chat.kind {
+    let response = match chat.kind {
         ChatKind::OneOnOne => {
             let peer = chat.peer(me);
-            widgets::avatar(
+            response.union(widgets::avatar(
                 &mut child,
                 app,
                 peer.map(|p| p.user_id.as_str()),
                 peer.map_or(title.as_str(), |p| p.display_name.as_str()),
                 38.0,
                 true,
-            );
+            ))
         }
         ChatKind::Group => {
-            widgets::avatar(&mut child, app, None, &title, 38.0, false);
+            response.union(widgets::avatar(&mut child, app, None, &title, 38.0, false))
         }
         ChatKind::Meeting => {
             child.painter().rect_filled(
@@ -128,8 +211,9 @@ fn row(ui: &mut egui::Ui, app: &App, chat: &Chat, me: &str, now: i64) -> egui::R
                 &child,
                 egui::Rect::from_center_size(avatar_rect.center(), egui::Vec2::splat(18.0)),
             );
+            response
         }
-    }
+    };
 
     let text_left = avatar_rect.right() + 10.0;
     let time = chat

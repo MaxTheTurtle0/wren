@@ -140,6 +140,9 @@ impl HistoryLayout {
     pub(crate) fn measure(&mut self, index: usize, height: f32) {
         let row = &mut self.rows[index];
         let height = height + if row.day { DAY_DIVIDER } else { 0.0 };
+        if height == row.height {
+            return;
+        }
         let delta = f64::from(height - row.height);
         row.height = height;
         let mut i = index + 1;

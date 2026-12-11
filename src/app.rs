@@ -269,6 +269,7 @@ pub struct Account {
     pub expanded_teams: HashSet<String>,
     pub selected_meeting: Option<String>,
     pub chat_filter: String,
+    pub chat_tab: crate::ui::chat_list::Tab,
     pub drafts: HashMap<ConversationId, Draft>,
     pub push: crate::realtime::PushStatus,
 
@@ -305,6 +306,7 @@ impl Account {
             expanded_teams: HashSet::new(),
             selected_meeting: None,
             chat_filter: String::new(),
+            chat_tab: Default::default(),
             drafts: HashMap::new(),
             push: crate::realtime::PushStatus::Off,
             browser_profile: format!("Wren {}", crate::auth::random_token(4)),
@@ -481,6 +483,7 @@ pub struct App {
     pub form_relay: String,
     pub form_status: String,
 
+    pub(crate) workspace: crate::ui::workspace::Workspace,
     pub palette: Palette,
     applied_palette: Option<Palette>,
     pub window_focused: bool,
@@ -595,6 +598,7 @@ impl App {
             next_toast: 0,
             actions: Vec::new(),
             palette,
+            workspace: Default::default(),
             applied_palette: None,
             window_focused: true,
             window_hidden: false,
@@ -2088,8 +2092,10 @@ impl App {
             Section::Chats => self
                 .chats
                 .iter()
-                .filter(|c| !c.hidden)
-                .filter(|c| crate::ui::chat_list::matches_filter(c, &self.chat_filter, &me))
+                .filter(|c| {
+                    self.chat_tab.includes(c, &me)
+                        && crate::ui::chat_list::matches_filter(c, &self.chat_filter, &me)
+                })
                 .map(|c| ConversationId::Chat(c.id.clone()))
                 .collect(),
             Section::Teams => self

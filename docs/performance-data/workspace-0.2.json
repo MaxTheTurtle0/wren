@@ -1,0 +1,255 @@
+{
+  "date": "2026-12-11",
+  "device": "MacBook Air M3, macOS 27.0.1",
+  "rust": "1.99.1",
+  "baseline": "a4ebc91",
+  "candidate": "0.2.0 workspace redesign",
+  "headless_frames_per_run": 600,
+  "headless_runs": {
+    "history-old": [
+      {
+        "median_ui_ms": 0.180791,
+        "p95_ui_ms": 0.274125,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 544608
+      },
+      {
+        "median_ui_ms": 0.169125,
+        "p95_ui_ms": 0.18229199999999998,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 544608
+      },
+      {
+        "median_ui_ms": 0.16975,
+        "p95_ui_ms": 0.171708,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 544608
+      },
+      {
+        "median_ui_ms": 0.18125,
+        "p95_ui_ms": 0.23383299999999999,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 544608
+      },
+      {
+        "median_ui_ms": 0.19333299999999998,
+        "p95_ui_ms": 0.432333,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 544608
+      }
+    ],
+    "history-new": [
+      {
+        "median_ui_ms": 0.092541,
+        "p95_ui_ms": 0.093959,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 544192
+      },
+      {
+        "median_ui_ms": 0.09995899999999999,
+        "p95_ui_ms": 0.101458,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 544192
+      },
+      {
+        "median_ui_ms": 0.093083,
+        "p95_ui_ms": 0.1175,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 544192
+      },
+      {
+        "median_ui_ms": 0.093083,
+        "p95_ui_ms": 0.11524999999999999,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 544192
+      },
+      {
+        "median_ui_ms": 0.09770899999999999,
+        "p95_ui_ms": 0.100333,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 544192
+      }
+    ],
+    "scroll-old": [
+      {
+        "median_ui_ms": 0.27995800000000004,
+        "p95_ui_ms": 0.321125,
+        "immediate_repaint_frames": 600,
+        "all_texture_bytes": 641696
+      },
+      {
+        "median_ui_ms": 0.27954199999999996,
+        "p95_ui_ms": 0.30174999999999996,
+        "immediate_repaint_frames": 600,
+        "all_texture_bytes": 641696
+      },
+      {
+        "median_ui_ms": 0.277959,
+        "p95_ui_ms": 0.299417,
+        "immediate_repaint_frames": 600,
+        "all_texture_bytes": 641696
+      },
+      {
+        "median_ui_ms": 0.279166,
+        "p95_ui_ms": 0.285834,
+        "immediate_repaint_frames": 600,
+        "all_texture_bytes": 641696
+      },
+      {
+        "median_ui_ms": 0.279042,
+        "p95_ui_ms": 0.298041,
+        "immediate_repaint_frames": 600,
+        "all_texture_bytes": 641696
+      }
+    ],
+    "scroll-new": [
+      {
+        "median_ui_ms": 0.13625,
+        "p95_ui_ms": 0.151291,
+        "immediate_repaint_frames": 600,
+        "all_texture_bytes": 641280
+      },
+      {
+        "median_ui_ms": 0.127458,
+        "p95_ui_ms": 0.135916,
+        "immediate_repaint_frames": 600,
+        "all_texture_bytes": 641280
+      },
+      {
+        "median_ui_ms": 0.12579200000000001,
+        "p95_ui_ms": 0.12912500000000002,
+        "immediate_repaint_frames": 600,
+        "all_texture_bytes": 641280
+      },
+      {
+        "median_ui_ms": 0.12562500000000001,
+        "p95_ui_ms": 0.128334,
+        "immediate_repaint_frames": 600,
+        "all_texture_bytes": 641280
+      },
+      {
+        "median_ui_ms": 0.127459,
+        "p95_ui_ms": 0.136083,
+        "immediate_repaint_frames": 600,
+        "all_texture_bytes": 641280
+      }
+    ],
+    "idle-old": [
+      {
+        "median_ui_ms": 0.08445799999999999,
+        "p95_ui_ms": 0.13487500000000002,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 592128
+      },
+      {
+        "median_ui_ms": 0.080541,
+        "p95_ui_ms": 0.094875,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 592128
+      },
+      {
+        "median_ui_ms": 0.080666,
+        "p95_ui_ms": 0.094,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 592128
+      },
+      {
+        "median_ui_ms": 0.088666,
+        "p95_ui_ms": 0.105125,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 592128
+      },
+      {
+        "median_ui_ms": 0.086917,
+        "p95_ui_ms": 0.190917,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 592128
+      }
+    ],
+    "idle-new": [
+      {
+        "median_ui_ms": 0.079041,
+        "p95_ui_ms": 0.10241600000000001,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 591712
+      },
+      {
+        "median_ui_ms": 0.07875,
+        "p95_ui_ms": 0.096166,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 591712
+      },
+      {
+        "median_ui_ms": 0.078084,
+        "p95_ui_ms": 0.090667,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 591712
+      },
+      {
+        "median_ui_ms": 0.081792,
+        "p95_ui_ms": 0.088959,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 591712
+      },
+      {
+        "median_ui_ms": 0.077792,
+        "p95_ui_ms": 0.080833,
+        "immediate_repaint_frames": 13,
+        "all_texture_bytes": 591712
+      }
+    ]
+  },
+  "native_idle": {
+    "before": {
+      "duration_s": 18,
+      "cpu_pct": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_mib": 121.1,
+      "peak_mib": 187.8,
+      "paint_callbacks": 9
+    },
+    "after": {
+      "duration_s": 24,
+      "cpu_pct": [
+        2.3,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "physical_mib": 125.4,
+      "peak_mib": 186.1,
+      "paint_callbacks": 96
+    }
+  },
+  "native_scroll": {
+    "messages": 5000,
+    "before": {
+      "duration_s": 13.020396417,
+      "paint_callbacks": 635,
+      "cpu_pct": [
+        13.9,
+        19.9,
+        18.4
+      ],
+      "physical_mib": 173.1,
+      "median_ui_ms": 0.971416,
+      "p95_ui_ms": 1.472792
+    },
+    "after": {
+      "duration_s": 13.028454,
+      "paint_callbacks": 663,
+      "cpu_pct": [
+        11.9,
+        18.0,
+        17.3
+      ],
+      "physical_mib": 186.1,
+      "median_ui_ms": 0.606333,
+      "p95_ui_ms": 1.071042
+    }
+  }
+}

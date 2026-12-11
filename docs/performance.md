@@ -1,6 +1,38 @@
 # Performance
 
-Latest recorded measurements: offline fixtures on 15 October 2026 and a
+## Workspace redesign, 11 December 2026
+
+On an M3 MacBook Air running macOS 27.0.1, the 0.2 release build spent
+about half as long in UI work during the scroll workload. Both builds used
+Rust 1.99.1 and the same offline fixtures. Each cell below is the median of
+five alternating runs of 600 headless frames at 1280 × 800. The p95 column
+uses the 95th percentile from each run. These times exclude GPU presentation,
+network activity and frame pacing.
+
+| UI work per frame | 0.1 median | 0.2 median | 0.1 p95 | 0.2 p95 |
+|---|---:|---:|---:|---:|
+| Scroll, 5,000 messages | 0.279 ms | 0.127 ms | 0.299 ms | 0.136 ms |
+| History, 100,000 messages | 0.181 ms | 0.093 ms | 0.234 ms | 0.101 ms |
+
+The native Retina idle fixture settled at 0.0% CPU for the last three
+one-second samples in both builds. A single physical footprint sample from
+`vmmap -summary` was 121.1 MiB before and 125.4 MiB after. Earlier samples
+varied with window activity. These short runs do not establish a memory
+saving or predict signed-in usage. See the [samples](performance-data/workspace-0.2.json).
+In separate 13-second native scroll runs with 5,000 messages, the fixture
+recorded 635 paint callbacks before and 663 after (48.8 and 50.9 per second).
+Those callbacks count rendering work, not frames presented by the display.
+The new build used 11.9–18.0% of one core in three one-second scroll samples
+and 186 MiB at the memory sample. Window visibility and other desktop activity
+affect the native fixture. The headless comparison isolates UI work.
+
+The baseline was `a4ebc91`. Reproduce the headless runs with the commands
+below, using `--frames 600` and either `--case history --messages 100000` or
+`--case scroll --messages 5000`.
+
+## Earlier measurements
+
+The following data covers offline fixtures on 15 October 2026 and a
 signed-in session after restart on 16 October. See the
 [raw results](performance-data/latest.json) for source revisions and samples.
 

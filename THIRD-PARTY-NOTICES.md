@@ -27,6 +27,7 @@ metadata alone does not describe every embedded asset's license.
 | Noto Emoji, bundled by egui | SIL Open Font License 1.1 | [licenses/fonts/NotoEmoji-OFL.txt](licenses/fonts/NotoEmoji-OFL.txt) |
 | Ubuntu Light, bundled by egui | Ubuntu Font Licence 1.0 | [licenses/fonts/Ubuntu-UFL.txt](licenses/fonts/Ubuntu-UFL.txt) |
 | emoji-icon-font, bundled by egui | MIT | [licenses/fonts/emoji-icon-font-MIT.txt](licenses/fonts/emoji-icon-font-MIT.txt) |
+| [Rune](https://github.com/anomalyco/rune) core, motion and retained layout | MIT | Cargo dependencies |
 | [fastframe](https://github.com/crmne/fastframe) crates | MIT | Cargo dependencies |
 | [egui / eframe](https://github.com/emilk/egui) (crmne/egui fork) and [winit](https://github.com/rust-windowing/winit) (crmne/winit fork) | MIT or Apache-2.0 | Cargo dependencies |
 | [SQLite](https://sqlite.org) via rusqlite's bundled build | Public domain | Compiled into the binary |

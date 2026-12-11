@@ -52,18 +52,14 @@ pub fn avatar(
                 .paint_at(ui, rect);
         }
         None => {
-            let seed = user.unwrap_or(name);
-            ui.painter().circle_filled(
-                rect.center(),
-                size / 2.0,
-                theme::avatar_color(seed, palette.dark),
-            );
+            let (fill, ink) = theme::avatar_pair(user.unwrap_or(name), palette.dark);
+            ui.painter().circle_filled(rect.center(), size / 2.0, fill);
             ui.painter().text(
                 rect.center(),
                 Align2::CENTER_CENTER,
                 theme::initials(name),
-                theme::semibold((size * 0.38).round()),
-                Color32::WHITE,
+                theme::semibold(if size >= 36. { 14. } else { 12. }),
+                ink,
             );
         }
     }
@@ -258,10 +254,9 @@ pub fn empty_state(ui: &mut Ui, palette: &Palette, icon: Icon, title: &str, text
 /// A small uppercase heading for groups in lists.
 pub fn section_label(ui: &mut Ui, palette: &Palette, text: &str) {
     ui.label(
-        egui::RichText::new(text.to_uppercase())
-            .font(theme::semibold(11.0))
-            .color(palette.dim)
-            .extra_letter_spacing(0.6),
+        egui::RichText::new(text)
+            .font(theme::semibold(12.0))
+            .color(palette.secondary),
     );
 }
 

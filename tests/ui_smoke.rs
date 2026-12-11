@@ -1645,3 +1645,81 @@ fn an_evicted_draft_image_reopens_at_original_resolution_without_losing_the_draf
     );
     assert_eq!(h.app.drafts[&chat].images.len(), 1);
 }
+
+#[test]
+fn sidebar_tabs_filter_pointer_and_keyboard_navigation_together() {
+    fn center(h: &Harness, label: &str) -> egui::Pos2 {
+        painted_shapes(h)
+            .iter()
+            .find_map(|s| match s {
+                egui::Shape::Text(t) if t.pos.x < 300. && t.galley.job.text == label => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing sidebar label {label}"))
+    }
+
+    for (width, theme) in [(720., ThemeChoice::Light), (1280., ThemeChoice::Dark)] {
+        let mut h = Harness::new();
+        h.size = egui::vec2(width, 600.);
+        h.app.settings.theme = theme;
+        h.frames(5);
+        for (label, section) in [
+            ("Calendar", Section::Calendar),
+            ("Calls", Section::Calls),
+            ("Teams", Section::Teams),
+            ("Chat", Section::Chats),
+        ] {
+            h.click(center(&h, label));
+            assert_eq!(h.app.section, section);
+        }
+        h.click(center(&h, "Groups"));
+        assert_eq!(h.app.chat_tab, wren::ui::chat_list::Tab::Groups);
+        h.act(Action::Step(1));
+        let Some(ConversationId::Chat(id)) = &h.app.open else {
+            panic!("no chat")
+        };
+        assert_eq!(h.app.chat(id).unwrap().kind, wren::model::ChatKind::Group);
+
+        h.click(center(&h, "Unread"));
+        let unread = h.app.unread_chats();
+        assert!(unread > 0);
+        h.act(Action::Step(1));
+        assert_eq!(h.app.unread_chats(), unread - 1);
+        h.click(center(&h, "All"));
+        let ada = center(&h, "Ada Lovelace");
+        h.click(egui::pos2(32., ada.y));
+        assert_eq!(h.app.title_of(h.app.open.as_ref().unwrap()), "Ada Lovelace");
+        h.click(center(&h, "Demo account"));
+        assert!(egui::Popup::is_any_open(&h.ctx));
+    }
+}
+
+#[test]
+fn narrow_calls_and_calendar_keep_text_in_the_window() {
+    for theme in [ThemeChoice::Dark, ThemeChoice::Light] {
+        let mut h = Harness::new();
+        h.size = egui::vec2(720., 600.);
+        h.app.settings.theme = theme;
+        h.app.settings.sidebar_width = 480.;
+        for section in [Section::Calendar, Section::Calls] {
+            h.act(Action::Navigate(section));
+            let mut labels = 0;
+            for shape in painted_shapes(&h) {
+                if let egui::Shape::Text(t) = shape
+                    && t.pos.x > 305.
+                {
+                    assert!(
+                        t.pos.x + t.galley.size().x <= h.size.x + 1.,
+                        "clipped text in {section:?}: {}",
+                        t.galley.job.text
+                    );
+                    labels += 1;
+                }
+            }
+            assert!(labels > 6, "missing content for {section:?}");
+            assert_eq!(h.app.settings.sidebar_width, 480.);
+        }
+    }
+}

@@ -492,3 +492,35 @@ override-git-commit = "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2"
 path = "LICENSE.txt"
 license = "MIT"
 checksum = "e353f37b12aefbb9f9b29490e837cfee05d9bda70804b3562839a3285c1df1e5"
+
+# Build dependency of Rune's stack guard.
+[ar_archive_writer]
+accepted = ["Apache-2.0 WITH LLVM-exception"]
+
+[rune-core.clarify]
+license = "MIT"
+[[rune-core.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-motion.clarify]
+license = "MIT"
+[[rune-motion.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[rune-taffy.clarify]
+license = "MIT"
+[[rune-taffy.clarify.files]]
+path = "../../LICENSE"
+license = "MIT"
+checksum = "b1fe69afe2f6fe0884efc8936dab69bbdf3a319b3828a965ee1304fbd6a60021"
+
+[taffy.clarify]
+license = "MIT"
+[[taffy.clarify.git]]
+path = "LICENSE"
+license = "MIT"
+checksum = "f97daf1a0124413dccf399a4e6626b4b74acd05282f80b6d64ac82225650b77a"

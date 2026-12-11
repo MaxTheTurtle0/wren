@@ -1,6 +1,6 @@
 [package]
 name = "wren"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.98"
 license = "MIT"
@@ -31,7 +31,12 @@ log = "0.4"
 directories = "6"
 jiff = "0.2"
 
-# The whole interface. glow keeps the binary and dependency tree small; wgpu
+# Rune's retained flex layout and perceptual colour system. Use its window-free
+# crates so fastframe keeps its patched winit, accessibility and single GL context.
+rune-taffy = { git = "https://github.com/anomalyco/rune", rev = "a3d22704955a04a2370a45e048ce2f0e844e6039" }
+rune-core = { git = "https://github.com/anomalyco/rune", rev = "a3d22704955a04a2370a45e048ce2f0e844e6039", default-features = false }
+
+# Native widgets and painting. glow keeps the binary and dependency tree small; wgpu
 # is not needed for a 2D messaging client. AccessKit connects egui's widgets
 # to the platform's screen readers.
 eframe = { version = "0.36", default-features = false, features = ["accesskit", "glow", "default_fonts", "wayland", "x11", "persistence"] }

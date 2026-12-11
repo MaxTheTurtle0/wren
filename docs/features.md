@@ -1,6 +1,6 @@
 # Feature support
 
-Status as of Wren 0.1 (unreleased).
+Status as of Wren 0.2 (unreleased).
 
 - **Works**: implemented against Microsoft Graph, unit-tested against a mock
   Graph server and drawn in the headless UI tests. Automated coverage and
@@ -15,7 +15,7 @@ Status as of Wren 0.1 (unreleased).
 
 | Feature | Status | Notes |
 |---|---|---|
-| Chat list (1:1, group, meeting chats), unread state | Works | `GET /me/chats` with members and newest message |
+| Chat list (1:1, group, meeting chats), unread state | Works | `GET /me/chats` with members and newest message. All, Unread and Groups filter the list locally and apply to Alt ↑/↓. |
 | Message history with paging | Works | 50 per page; follows Graph paging links, with a timestamp cursor after reopening; cached older pages load first and preserve the visible row |
 | Send messages (rich text from light markdown) | Works | Optimistic, with retry on failure. Enter sends; Shift+Enter adds a line, including while editing or showing mention suggestions. Long drafts scroll inside a bounded editor, keeping history and composer controls visible |
 | Quote replies in chats | Works | `replyWithQuote` |
@@ -64,7 +64,7 @@ Status as of Wren 0.1 (unreleased).
 | Feature | Status | Notes |
 |---|---|---|
 | Presence of people in chats | Works | Presence.Read.All, fetched when a chat opens, at most once a minute per person |
-| Setting your own availability and status message | Works | From the account menu (your picture in the rail): Available, Busy, Do not disturb, Be right back, Appear away, Appear offline, or Reset. `setUserPreferredPresence` with Graph's default expiry, `setStatusMessage`. Presence.ReadWrite, requested on first use. Clearing a message sends empty content, which Microsoft does not document (unverified) |
+| Setting your own availability and status message | Works | From the account menu (your name or picture at the bottom of the sidebar): Available, Busy, Do not disturb, Be right back, Appear away, Appear offline, or Reset. `setUserPreferredPresence` with Graph's default expiry, `setStatusMessage`. Presence.ReadWrite, requested on first use. Clearing a message sends empty content, which Microsoft does not document (unverified) |
 | Showing you as available while you use Wren | Works | A Graph presence session (`setPresence`), refreshed at most every 4 minutes and only on input, so stepping away shows you inactive after 5 minutes and Away after 10. Ended at sign-out and exit, expires after an hour otherwise. Starts once Presence.ReadWrite is granted; can be turned off in Settings |
 | Profile photos | Works | Lazy, cached 7 days |
 | Multiple accounts | Works | Add from the account menu or Settings; ⌘⇧A switches. Each account has its own backend, cache, credentials and push connection. Unread chats in other accounts show as a dot on your picture; their notifications still arrive. Signing in to an account twice keeps one |
@@ -99,9 +99,6 @@ push notifications. This was a manual check with a real account.
 
 Remaining checks and known issues:
 
-- Native Windows and Linux windows have not been inspected. Both compile
-  and pass tests in CI.
+- Windows still needs a visual check. Linux screenshots use a virtual X11 display.
 - A real call in the Teams web window has not been confirmed. See the
   [calling open questions](calling.md#open-questions).
-- The Calls capability table clips at 760 × 700, observed in both themes
-  during the macOS demo checks.

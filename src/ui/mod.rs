@@ -1,4 +1,4 @@
-//! The window: navigation rail, sidebar, the open conversation or page, and
+//! The window: workspace sidebar, the open conversation or page, and
 //! overlays. Every view reads [`App`] and pushes actions.
 
 pub mod calendar;
@@ -13,6 +13,7 @@ pub mod rich;
 pub mod signin;
 pub mod teams;
 pub mod widgets;
+pub(crate) mod workspace;
 
 use egui::{Align2, CornerRadius, Frame, Margin, Stroke, vec2};
 
@@ -42,12 +43,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     if app.shows_workspace() && app.docked.is_some() {
         docked(app, ui);
     } else if app.shows_workspace() {
-        rail::show(app, ui);
-        sidebar(app, ui);
-        if app.call.is_some() {
-            callbar::panel(app, ui, false);
-        }
-        main(app, ui);
+        workspace::show(app, ui);
     } else {
         signin::show(app, ui);
     }
@@ -132,82 +128,6 @@ fn docked(app: &mut App, ui: &mut egui::Ui) {
 /// Left padding for a header that sits under the macOS traffic lights.
 pub fn header_inset(ctx: &egui::Context, x: f32) -> f32 {
     (fastframe_titlebar::footprint(ctx, theme::HEADER_HEIGHT).left - x).max(0.0)
-}
-
-fn sidebar(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    let response = egui::Panel::left("sidebar")
-        .resizable(true)
-        .default_size(app.settings.sidebar_width)
-        .size_range(220.0..=520.0)
-        .show_separator_line(false)
-        .frame(Frame::new().fill(palette.panel))
-        .show(ui, |ui| {
-            let header = egui::Rect::from_min_size(
-                ui.max_rect().min,
-                vec2(ui.max_rect().width(), theme::HEADER_HEIGHT),
-            );
-            widgets::window_drag(ui, header, "sidebar-drag");
-            let inset = header_inset(ui.ctx(), theme::RAIL_WIDTH);
-            ui.scope_builder(
-                egui::UiBuilder::new().max_rect(header.shrink2(vec2(12.0, 0.0))),
-                |ui| {
-                    ui.horizontal_centered(|ui| {
-                        ui.add_space(inset + 4.0);
-                        ui.label(
-                            egui::RichText::new(app.section.label())
-                                .font(theme::bold(18.0))
-                                .color(palette.text),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let refresh =
-                                widgets::icon_button(ui, &palette, Icon::Refresh, "Refresh (⌘R)");
-                            widgets::on_click(&refresh, &mut app.actions, Action::Refresh);
-                            if app.section == Section::Chats {
-                                let search = widgets::icon_button(
-                                    ui,
-                                    &palette,
-                                    Icon::Search,
-                                    "Search and jump (⌘K)",
-                                );
-                                widgets::on_click(&search, &mut app.actions, Action::OpenSwitcher);
-                                let new_chat = widgets::icon_button(
-                                    ui,
-                                    &palette,
-                                    Icon::Compose,
-                                    "New chat (⌘N)",
-                                );
-                                widgets::on_click(&new_chat, &mut app.actions, Action::OpenNewChat);
-                            }
-                            let busy = !app.loading.is_empty();
-                            if busy {
-                                widgets::loading(ui, palette.dim, 14.0);
-                            }
-                        });
-                    });
-                },
-            );
-            // The header above took its height through `scope_builder`.
-            match app.section {
-                Section::Chats => chat_list::show(app, ui),
-                Section::Teams => teams::show(app, ui),
-                Section::Calendar => calendar::list(app, ui),
-                Section::Calls => calls::list(app, ui),
-            }
-        });
-    let width = response.response.rect.width();
-    if (width - app.settings.sidebar_width).abs() > 1.0 && !ui.ctx().input(|i| i.pointer.any_down())
-    {
-        app.settings.sidebar_width = width;
-        app.mark_settings_dirty();
-    }
-    // The line between the sidebar and the content.
-    let rect = response.response.rect;
-    ui.painter().vline(
-        rect.right(),
-        rect.y_range(),
-        Stroke::new(1.0, palette.outline),
-    );
 }
 
 fn main(app: &mut App, ui: &mut egui::Ui) {

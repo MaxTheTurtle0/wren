@@ -15,6 +15,11 @@ use crate::theme::{self, Icon};
 
 const GUTTER: f32 = 52.0;
 
+/// Align the editor and transcript, keeping lines readable on wide displays.
+fn inset(ui: &egui::Ui) -> i8 {
+    ((ui.available_width() - 880.) / 2.).clamp(16., 120.) as i8
+}
+
 pub fn show(app: &mut App, ui: &mut egui::Ui, conversation: ConversationId) {
     header(app, ui, &conversation);
     composer(app, ui, &conversation);
@@ -49,7 +54,8 @@ fn header(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                 let web: Option<String>;
                 let (title, subtitle) = match conversation {
                     ConversationId::Chat(id) => {
-                        let chat = app.chat(id).cloned().unwrap_or_default();
+                        let empty = Default::default();
+                        let chat = app.chat(id).unwrap_or(&empty);
                         let title = chat.title(&me);
                         call_users = chat
                             .members
@@ -130,13 +136,13 @@ fn header(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                     }
                 };
                 ui.vertical(|ui| {
-                    ui.add_space(8.0);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let width = (ui.available_width() - 260.0).max(120.0);
+                    ui.add_space(if subtitle.is_empty() { 21. } else { 13. });
+                    ui.spacing_mut().item_spacing.y = 2.;
+                    let width = (ui.available_width() - 212.).max(60.);
                     ui.add(egui::Label::new(super::chat_list::elided(
                         ui,
                         &title,
-                        theme::semibold(15.0),
+                        theme::semibold(18.0),
                         palette.text,
                         width,
                     )));
@@ -211,13 +217,27 @@ fn header(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
 
 /// A guess at a row's height before it is laid out.
 fn estimate(message: &Message, width: f32, grouped: bool) -> f32 {
-    let chars = message.body.to_plain().chars().count() as f32;
+    // Estimating a large history must not allocate a String for every message.
+    use crate::html::Block;
+    let chars = message
+        .body
+        .blocks
+        .iter()
+        .map(|block| match block {
+            Block::Paragraph(spans)
+            | Block::Heading(spans)
+            | Block::Quote(spans)
+            | Block::Item { spans, .. } => spans.iter().map(|s| s.text.chars().count()).sum(),
+            Block::Code(code) => code.chars().count(),
+            Block::Image { .. } | Block::Rule => 0,
+        })
+        .sum::<usize>() as f32;
     let per_line = ((width - GUTTER - 24.0) / 7.2).max(20.0);
     let lines = (chars / per_line).ceil().max(1.0)
         + message.body.blocks.len().saturating_sub(1) as f32 * 0.4;
     let mut height = lines * 20.0 + 8.0;
     if !grouped {
-        height += 22.0;
+        height += 32.0;
     }
     if !message.reactions.is_empty() {
         height += 30.0;
@@ -290,11 +310,14 @@ fn history(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
             .show(ui, |ui| {
                 let clip = ui.clip_rect();
                 let scroll_spacing = ui.spacing().item_spacing.y;
-                let margin = (clip.height() * 2.0).max(600.0);
+                // Only overscan a short distance. The prefix index locates the
+                // new range directly, even on a large scrollbar jump.
+                let margin = (clip.height() * 0.35).max(180.);
+                let side = inset(ui);
                 Frame::new()
                     .inner_margin(Margin {
-                        left: 16,
-                        right: 20,
+                        left: side,
+                        right: side,
                         top: 12,
                         bottom: 12,
                     })
@@ -391,7 +414,9 @@ fn history(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                                     )
                                 };
                                 let measured = ui.cursor().top() - top;
-                                heights.insert(message.id.clone(), measured);
+                                if heights.get(&message.id) != Some(&measured) {
+                                    heights.insert(message.id.clone(), measured);
+                                }
                                 layout.measure(index, measured);
                                 if jump.as_deref() == Some(message.id.as_str()) {
                                     ui.scroll_to_rect(rect, Some(Align::Center));
@@ -554,7 +579,7 @@ fn message_row(
     } else {
         None
     };
-    let top_pad = if grouped { 1.0 } else { 8.0 };
+    let top_pad = if grouped { 2.0 } else { 14.0 };
     let start = ui.cursor().min;
     let where_ = ui.painter().add(egui::Shape::Noop);
     let response = ui.allocate_ui(vec2(width, 0.0), |ui| {
@@ -597,15 +622,14 @@ fn message_row(
                 if !grouped {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 8.0;
-                        let name_color = if message.is_from(me) {
-                            palette.accent
-                        } else {
-                            palette.text
-                        };
                         ui.label(
-                            egui::RichText::new(&message.author)
-                                .font(theme::semibold(14.0))
-                                .color(name_color),
+                            egui::RichText::new(if message.is_from(me) {
+                                "You"
+                            } else {
+                                &message.author
+                            })
+                            .font(theme::semibold(14.0))
+                            .color(palette.text),
                         );
                         ui.label(
                             egui::RichText::new(crate::time::clock(message.created))
@@ -676,7 +700,7 @@ fn body(
         }
     }
     let look = rich::Look {
-        size: 14.0,
+        size: 15.0,
         color: if message.delivery == Delivery::Sent {
             palette.text
         } else {
@@ -814,23 +838,25 @@ fn reactions(
             ))
             .corner_radius(CornerRadius::same(12))
             .min_size(vec2(0.0, 24.0));
-            let names: Vec<String> = reaction
-                .users
-                .iter()
-                .map(|u| {
-                    if u == me {
-                        "You".to_owned()
-                    } else {
-                        app.chats
-                            .iter()
-                            .flat_map(|c| c.members.iter())
-                            .find(|m| &m.user_id == u)
-                            .map(|m| m.display_name.clone())
-                            .unwrap_or_else(|| "Someone".into())
-                    }
-                })
-                .collect();
-            let response = ui.add(button).on_hover_text(names.join(", "));
+            let response = ui.add(button).on_hover_ui(|ui| {
+                let names: Vec<String> = reaction
+                    .users
+                    .iter()
+                    .map(|u| {
+                        if u == me {
+                            "You".to_owned()
+                        } else {
+                            app.chats
+                                .iter()
+                                .flat_map(|c| c.members.iter())
+                                .find(|m| &m.user_id == u)
+                                .map(|m| m.display_name.clone())
+                                .unwrap_or_else(|| "Someone".into())
+                        }
+                    })
+                    .collect();
+                ui.label(names.join(", "));
+            });
             if response.clicked() {
                 actions.push(Action::React {
                     conversation: conversation.clone(),
@@ -1164,25 +1190,26 @@ fn thread_card(
 /// characters) and what follows it. Names have spaces, so up to two words
 /// count; a line break or a third word ends it.
 pub fn mention_query(text: &str, cursor: usize) -> Option<(usize, String)> {
-    let chars: Vec<char> = text.chars().collect();
-    let cursor = cursor.min(chars.len());
-    let mut at = None;
-    for index in (0..cursor).rev() {
-        let c = chars[index];
-        if c == '\n' || cursor - index > 32 {
-            return None;
-        }
-        if c == '@' {
-            at = Some(index);
-            break;
-        }
-    }
-    let at = at?;
-    if at > 0 && chars[at - 1].is_alphanumeric() {
-        // An email address, not a mention.
+    if !text.contains('@') {
         return None;
     }
-    let query: String = chars[at + 1..cursor].iter().collect();
+    let cursor = cursor.min(text.chars().count());
+    let byte = text
+        .char_indices()
+        .nth(cursor)
+        .map_or(text.len(), |(i, _)| i);
+    let prefix = &text[..byte];
+    let (distance, (start, ch)) = prefix
+        .char_indices()
+        .rev()
+        .take(32)
+        .enumerate()
+        .find(|(_, (_, ch))| matches!(ch, '@' | '\n'))?;
+    if ch != '@' || prefix[..start].ends_with(char::is_alphanumeric) {
+        return None;
+    }
+    let at = cursor - distance - 1;
+    let query = prefix[start + 1..].to_owned();
     if query.split(' ').count() > 3 || query.starts_with(' ') {
         return None;
     }
@@ -1244,7 +1271,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
     let title = app.title_of(conversation);
     let channel = conversation.is_channel();
     let mut actions = Vec::new();
-    let mut draft = app.drafts.get(conversation).cloned().unwrap_or_default();
+    let mut draft = app.drafts.remove(conversation).unwrap_or_default();
     let context_line = draft_context(app, conversation, &draft);
     let can_post = !channel || app.has_scope("ChannelMessage.Send");
     let id = ui.make_persistent_id(("composer", conversation.key()));
@@ -1290,25 +1317,26 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
         clicked.and_then(|index| candidates.get(index).cloned());
     let mut composer_top = None;
     let max_editor_height = (ui.available_height() / 3.0).clamp(40.0, 200.0);
+    let side = inset(ui);
     egui::Panel::bottom("composer")
         .show_separator_line(false)
         .frame(Frame::new().fill(palette.window).inner_margin(Margin {
-            left: 16,
-            right: 16,
-            top: 6,
-            bottom: 14,
+            left: side,
+            right: side,
+            top: 8,
+            bottom: 18,
         }))
         .show(ui, |ui| {
             composer_top = Some(ui.cursor().min);
             Frame::new()
                 .fill(palette.surface)
                 .stroke(Stroke::new(1.0, palette.outline))
-                .corner_radius(CornerRadius::same(10))
+                .corner_radius(CornerRadius::same(14))
                 .inner_margin(Margin {
-                    left: 12,
-                    right: 8,
-                    top: 6,
-                    bottom: 6,
+                    left: 16,
+                    right: 10,
+                    top: 10,
+                    bottom: 10,
                 })
                 .show(ui, |ui| {
                     if let Some((icon, text)) = &context_line {
@@ -1350,15 +1378,22 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                                 Frame::new()
                                     .fill(palette.surface_hover)
                                     .corner_radius(CornerRadius::same(6))
-                                    .inner_margin(Margin { left: 8, right: 2, top: 3, bottom: 3 })
+                                    .inner_margin(Margin {
+                                        left: 8,
+                                        right: 2,
+                                        top: 3,
+                                        bottom: 3,
+                                    })
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
                                             ui.spacing_mut().item_spacing.x = 4.0;
                                             theme::icon(ui, Icon::File, 14.0, palette.accent);
                                             ui.label(
-                                                egui::RichText::new(crate::html::truncate(&name, 32))
-                                                    .font(theme::medium(12.0))
-                                                    .color(palette.text),
+                                                egui::RichText::new(crate::html::truncate(
+                                                    &name, 32,
+                                                ))
+                                                .font(theme::medium(12.0))
+                                                .color(palette.text),
                                             );
                                             ui.label(
                                                 egui::RichText::new(file_size(path))
@@ -1366,7 +1401,13 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                                                     .color(palette.dim),
                                             );
                                             let close = widgets::icon_button_sized(
-                                                ui, &palette, Icon::Close, "Remove", 20.0, 12.0, palette.dim,
+                                                ui,
+                                                &palette,
+                                                Icon::Close,
+                                                "Remove",
+                                                20.0,
+                                                12.0,
+                                                palette.dim,
                                             );
                                             if close.clicked() {
                                                 remove = Some(index);
@@ -1384,8 +1425,12 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                         let mut remove = None;
                         ui.horizontal_wrapped(|ui| {
                             for (index, image) in draft.images.iter().enumerate() {
-                                let group_size = vec2(144.0 + ui.spacing().item_spacing.x + 22.0, 96.0);
-                                ui.allocate_ui_with_layout(group_size, Layout::left_to_right(Align::Center), |ui| {
+                                let group_size =
+                                    vec2(144.0 + ui.spacing().item_spacing.x + 22.0, 96.0);
+                                ui.allocate_ui_with_layout(
+                                    group_size,
+                                    Layout::left_to_right(Align::Center),
+                                    |ui| {
                                         // Crop a fixed-size thumbnail instead of shrinking a
                                         // wide screenshot into a line. The preview keeps
                                         // the full image and its original proportions.
@@ -1393,27 +1438,46 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                                         let natural = vec2(image.width as f32, image.height as f32);
                                         let scale = (size.x / natural.x).max(size.y / natural.y);
                                         let uv = egui::Rect::from_center_size(
-                                            egui::pos2(0.5, 0.5), size / (natural * scale),
+                                            egui::pos2(0.5, 0.5),
+                                            size / (natural * scale),
                                         );
-                                        let response = ui.add(
-                                            egui::Image::new(crate::images::cropped(&image.uri()))
+                                        let response = ui
+                                            .add(
+                                                egui::Image::new(crate::images::cropped(
+                                                    &image.uri(),
+                                                ))
                                                 .fit_to_exact_size(size)
                                                 .maintain_aspect_ratio(false)
                                                 .uv(uv)
                                                 .corner_radius(6)
                                                 .sense(Sense::click())
                                                 .alt_text("Preview pasted image"),
-                                        ).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Preview image");
+                                            )
+                                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                            .on_hover_text("Preview image");
                                         if response.clicked() {
                                             actions.push(Action::PreviewImage(image.uri()));
                                         }
-                                        if widgets::icon_button_sized(ui, &palette, Icon::Close, "Remove image", 22.0, 14.0, palette.dim).clicked() {
+                                        if widgets::icon_button_sized(
+                                            ui,
+                                            &palette,
+                                            Icon::Close,
+                                            "Remove image",
+                                            22.0,
+                                            14.0,
+                                            palette.dim,
+                                        )
+                                        .clicked()
+                                        {
                                             remove = Some(index);
                                         }
-                                });
+                                    },
+                                );
                             }
                         });
-                        if let Some(index) = remove { draft.images.remove(index); }
+                        if let Some(index) = remove {
+                            draft.images.remove(index);
+                        }
                         ui.add_space(4.0);
                     }
                     ui.horizontal(|ui| {
@@ -1422,26 +1486,43 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                         let mut paste_requested = false;
                         let range = egui::TextEdit::load_state(ui.ctx(), id)
                             .and_then(|state| state.cursor.char_range())
-                            .map(|r| (r.primary.index.0.min(r.secondary.index.0), r.primary.index.0.max(r.secondary.index.0)))
-                            .unwrap_or((draft.text.chars().count(), draft.text.chars().count()));
+                            .map(|r| {
+                                (
+                                    r.primary.index.0.min(r.secondary.index.0),
+                                    r.primary.index.0.max(r.secondary.index.0),
+                                )
+                            })
+                            .unwrap_or_else(|| {
+                                let end = draft.text.chars().count();
+                                (end, end)
+                            });
                         if focused {
                             ui.input_mut(|input| {
                                 let mut pastes = Vec::new();
                                 let mut enter = false;
                                 input.events.retain(|event| {
                                     if let egui::Event::Paste(text) = event {
-                                        pastes.push(text.clone()); false
+                                        pastes.push(text.clone());
+                                        false
                                     } else if matches!(event, egui::Event::Key {
                                         key: Key::Enter, pressed: true, modifiers, ..
-                                    } if modifiers.matches_exact(Modifiers::NONE)) {
+                                    } if modifiers.matches_exact(Modifiers::NONE))
+                                    {
                                         // consume_key ignores extra Shift and Alt.
                                         // Keep Shift+Enter for the multiline editor.
-                                        enter = true; false
-                                    } else { true }
+                                        enter = true;
+                                        false
+                                    } else {
+                                        true
+                                    }
                                 });
                                 for text in pastes {
                                     paste_requested = true;
-                                    actions.push(Action::Paste { conversation: conversation.clone(), range, text });
+                                    actions.push(Action::Paste {
+                                        conversation: conversation.clone(),
+                                        range,
+                                        text,
+                                    });
                                 }
                                 // The mention list takes the arrows, Enter
                                 // and Tab while it shows.
@@ -1450,11 +1531,10 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                                         selected = (selected + 1) % candidates.len();
                                     }
                                     if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                                        selected = (selected + candidates.len() - 1) % candidates.len();
+                                        selected =
+                                            (selected + candidates.len() - 1) % candidates.len();
                                     }
-                                    if enter
-                                        || input.consume_key(Modifiers::NONE, Key::Tab)
-                                    {
+                                    if enter || input.consume_key(Modifiers::NONE, Key::Tab) {
                                         picked = candidates.get(selected).cloned();
                                         enter = false;
                                     }
@@ -1493,7 +1573,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                             ui.memory_mut(|memory| memory.move_focus(egui::FocusDirection::None));
                             let chars: Vec<char> = draft.text.chars().collect();
                             let before: String = chars[..*at].iter().collect();
-                            let after: String = chars[(*cursor).min(chars.len())..].iter().collect();
+                            let after: String =
+                                chars[(*cursor).min(chars.len())..].iter().collect();
                             let inserted = format!("@{} ", person.display_name);
                             draft.text = format!("{before}{inserted}{after}");
                             if !draft.mentions.iter().any(|m| m.user_id == person.user_id) {
@@ -1504,9 +1585,11 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                             }
                             let caret = at + inserted.chars().count();
                             if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
-                                state.cursor.set_char_range(Some(egui::text::CCursorRange::one(
-                                    egui::text::CCursor::new(caret),
-                                )));
+                                state
+                                    .cursor
+                                    .set_char_range(Some(egui::text::CCursorRange::one(
+                                        egui::text::CCursor::new(caret),
+                                    )));
                                 egui::TextEdit::store_state(ui.ctx(), id, state);
                             }
                         }
@@ -1515,13 +1598,13 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                         } else if draft.editing.is_some() {
                             "Edit your message".to_owned()
                         } else if channel && draft.reply_to.is_none() {
-                            format!("Start a new post in {title}  ·  @ to mention")
+                            format!("Start a post in {title}")
                         } else if channel {
                             "Reply to the thread".to_owned()
                         } else {
-                            format!("Message {title}  ·  @ to mention")
+                            format!("Message {title}")
                         };
-                        let width = (ui.available_width() - 70.0).max(0.0);
+                        let width = (ui.available_width() - 76.0).max(0.0);
                         let edit = egui::TextEdit::multiline(&mut draft.text)
                             .id(id)
                             .hint_text(hint)
@@ -1535,58 +1618,73 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                         // Reserve the controls' width and let only the editor
                         // scroll. TextEdit's desired_rows is a minimum, so a
                         // large paste otherwise grows over the message history.
-                        let response = ui.allocate_ui_with_layout(
-                            vec2(width, max_editor_height),
-                            Layout::top_down(Align::Min),
-                            |ui| {
-                                egui::ScrollArea::vertical()
-                                    .id_salt(id.with("scroll"))
-                                    .max_height(max_editor_height)
-                                    .min_scrolled_height(0.0)
-                                    .auto_shrink([false, true])
-                                    .animated(false)
-                                    .show(ui, |ui| {
-                                        ui.add_enabled_ui(can_post, |ui| {
-                                            let output = edit.show(ui);
-                                            // Paste and mention completion move the
-                                            // cursor before TextEdit handles input.
-                                            if (pasted_cursor.is_some() || picked.is_some())
-                                                && let Some(range) = output.state.cursor.char_range()
-                                            {
-                                                let caret = output.galley.pos_from_cursor(range.primary)
-                                                    .translate(output.galley_pos.to_vec2());
-                                                ui.scroll_to_rect(caret, None);
-                                            }
-                                            output.response
-                                        }).inner
-                                    }).inner
-                            },
-                        ).inner;
+                        let response = ui
+                            .allocate_ui_with_layout(
+                                vec2(width, max_editor_height),
+                                Layout::top_down(Align::Min),
+                                |ui| {
+                                    egui::ScrollArea::vertical()
+                                        .id_salt(id.with("scroll"))
+                                        .max_height(max_editor_height)
+                                        .min_scrolled_height(0.0)
+                                        .auto_shrink([false, true])
+                                        .animated(false)
+                                        .show(ui, |ui| {
+                                            ui.add_enabled_ui(can_post, |ui| {
+                                                let output = edit.show(ui);
+                                                // Paste and mention completion move the
+                                                // cursor before TextEdit handles input.
+                                                if (pasted_cursor.is_some() || picked.is_some())
+                                                    && let Some(range) =
+                                                        output.state.cursor.char_range()
+                                                {
+                                                    let caret = output
+                                                        .galley
+                                                        .pos_from_cursor(range.primary)
+                                                        .translate(output.galley_pos.to_vec2());
+                                                    ui.scroll_to_rect(caret, None);
+                                                }
+                                                output.response
+                                            })
+                                            .inner
+                                        })
+                                        .inner
+                                },
+                            )
+                            .inner;
                         if std::mem::take(&mut app.focus_composer) {
                             response.request_focus();
                         }
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
-                            let ready = !draft.text.trim().is_empty() || !draft.files.is_empty() || !draft.images.is_empty();
-                            let tint = if ready { palette.accent } else { palette.dim };
-                            let label = if draft.editing.is_some() {
-                                "Save (Enter)"
+                            let ready = !draft.text.trim().is_empty()
+                                || !draft.files.is_empty()
+                                || !draft.images.is_empty();
+                            let ready = ready && can_post && draft.pending_pastes == 0;
+                            let (icon, label) = if draft.editing.is_some() {
+                                (Icon::Check, "Save (Enter)")
                             } else {
-                                "Send (Enter)"
+                                (Icon::Send, "Send (Enter)")
                             };
-                            let button = widgets::icon_button_sized(
-                                ui,
-                                &palette,
-                                if draft.editing.is_some() {
-                                    Icon::Check
-                                } else {
-                                    Icon::Send
-                                },
-                                label,
-                                30.0,
-                                18.0,
-                                tint,
-                            );
+                            let tint = if ready {
+                                palette.on_accent
+                            } else {
+                                palette.dim
+                            };
+                            let button = ui
+                                .add_enabled(
+                                    ready,
+                                    egui::Button::image(icon.image(tint, 16.))
+                                        .min_size(vec2(32., 32.))
+                                        .corner_radius(10)
+                                        .fill(if ready {
+                                            palette.accent
+                                        } else {
+                                            palette.surface_active
+                                        }),
+                                )
+                                .on_hover_text(label)
+                                .on_hover_cursor(egui::CursorIcon::PointingHand);
                             if button.clicked() {
                                 send = true;
                             }
@@ -1603,8 +1701,16 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                                 widgets::on_click(&attach, &mut actions, Action::AttachFiles);
                             }
                         });
-                        let has_content = !draft.text.trim().is_empty() || !draft.files.is_empty() || !draft.images.is_empty();
-                        if send && has_content && can_post && picked.is_none() && draft.pending_pastes == 0 && !paste_requested {
+                        let has_content = !draft.text.trim().is_empty()
+                            || !draft.files.is_empty()
+                            || !draft.images.is_empty();
+                        if send
+                            && has_content
+                            && can_post
+                            && picked.is_none()
+                            && draft.pending_pastes == 0
+                            && !paste_requested
+                        {
                             match &draft.editing {
                                 Some(message) => actions.push(Action::Edit {
                                     conversation: conversation.clone(),
@@ -1624,14 +1730,6 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                         }
                     });
                 });
-            ui.add_space(2.0);
-            ui.label(
-                egui::RichText::new(
-                    "**bold**  *italic*  `code`  > quote  - list  @ mention   ·   Shift+Enter for a new line",
-                )
-                .font(theme::regular(11.0))
-                .color(palette.dim),
-            );
         });
     ui.ctx().data_mut(|d| d.insert_temp(selected_id, selected));
     // The mention list, just above the composer.
@@ -1706,18 +1804,12 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                     });
             });
     }
-    let changed = app.drafts.get(conversation).cloned().unwrap_or_default() != draft;
-    let sending = actions
-        .iter()
-        .any(|a| matches!(a, Action::Send { .. } | Action::Edit { .. }));
-    if changed && !sending {
-        if draft == Draft::default() {
-            app.drafts.remove(conversation);
-        } else {
-            app.drafts.insert(conversation.clone(), draft);
-        }
-    } else if sending {
-        app.drafts.remove(conversation);
+    if draft != Draft::default()
+        && !actions
+            .iter()
+            .any(|a| matches!(a, Action::Send { .. } | Action::Edit { .. }))
+    {
+        app.drafts.insert(conversation.clone(), draft);
     }
     app.actions.extend(actions);
 }
@@ -1802,6 +1894,9 @@ mod mention_tests {
         assert_eq!(mention_query("mail me@contoso", 15), None);
         assert_eq!(mention_query("@ada\nnext", 9), None);
         assert_eq!(mention_query("no mention", 10), None);
+        assert_eq!(mention_query("😊 @Zoë then", 6), Some((2, "Zoë".into())));
+        assert_eq!(mention_query("@é", usize::MAX), Some((0, "é".into())));
+        assert_eq!(mention_query(&format!("@{}", "a".repeat(32)), 33), None);
         assert_eq!(mention_query("@a b c d e", 10), None);
     }
 }

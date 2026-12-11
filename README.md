@@ -5,11 +5,11 @@
   </picture>
 </p>
 <p align="center">A fast, native client for Microsoft Teams chats, channels and meetings.<br>
-Rust and egui. No browser engine. Works with Microsoft Teams through Microsoft's official APIs.</p>
+Rust with Rune layout and egui. No browser engine. Works with Microsoft Teams through Microsoft's official APIs.</p>
 
 ![Wren in dark mode](docs/screenshots/chats-dark.png)
 
-> **Status: early preview (0.1).** The interface, sign-in, Graph integration
+> **Status: early preview (0.2).** The interface, sign-in, Graph integration
 > and cache are tested against mocks. The maintainer has also completed the
 > live-account acceptance checks, including real push notifications. See
 > [what works and what was verified](docs/features.md) for the verified scope
@@ -96,7 +96,7 @@ APIs serve work and school accounts only.
 
 | Platform | Command |
 |---|---|
-| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.1.0` |
+| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.2.0` |
 | Linux | `cargo build --release && packaging/linux/install.sh` (installs to `~/.local`) |
 | Windows | `cargo build --release` (icon and version embedded by `build.rs`) |
 
@@ -124,6 +124,12 @@ Space after completing a mention adds a space so you can keep typing.
 Long drafts grow to a limited height, then scroll inside the composer. The
 conversation and the Send and Attach buttons stay visible when pasting large text.
 
+The sidebar puts Chat, Teams, Calendar and Calls above the conversation list.
+Choose All, Unread or Groups in Chat, then type a name to narrow the results.
+Alt ↑/↓ follows that list. Select the account at the bottom to switch accounts
+or update your status. Choose Dark in Settings for a black sidebar and a
+charcoal conversation pane. System, Light and the named palettes remain available.
+
 Search fields keep their height when typing or clearing. Settings and sign-in
 fields use the same padded input style.
 
@@ -132,6 +138,9 @@ fields use the same padded input style.
 The views read state and emit actions, a single reducer applies them, and a
 tokio runtime on its own thread does all network and disk work. Details are in
 [docs/architecture.md](docs/architecture.md).
+
+[Rune](https://github.com/anomalyco/rune) handles workspace layout and avatar
+colours. egui draws the widgets and handles input and accessibility.
 
 Built on [fastframe](https://github.com/crmne/fastframe) (fonts, colour emoji,
 icons, palettes, tray, window shell, title bar, single instance, scrolling,

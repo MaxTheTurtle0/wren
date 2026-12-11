@@ -11,13 +11,12 @@ use crate::theme::{self, Icon};
 pub fn list(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
     let now = crate::time::now();
-    let upcoming: Vec<Meeting> = app
+    let mut upcoming = app
         .meetings
         .iter()
         .filter(|m| m.end > now && !m.cancelled)
-        .cloned()
-        .collect();
-    if upcoming.is_empty() {
+        .peekable();
+    let Some(first) = upcoming.peek().copied() else {
         let (title, text) = if app.loading.contains(&crate::sync::Resource::Calendar) {
             ("Loading your calendar…", "")
         } else {
@@ -25,14 +24,18 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
         };
         widgets::empty_state(ui, &palette, Icon::Calendar, title, text);
         return;
-    }
+    };
+    let mut selected_id = app
+        .selected_meeting
+        .clone()
+        .or_else(|| Some(first.id.clone()));
     let mut actions = Vec::new();
     egui::ScrollArea::vertical()
         .id_salt("agenda")
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let mut day = None;
-            for meeting in &upcoming {
+            for meeting in upcoming {
                 let key = crate::time::day_key(meeting.start);
                 if day != Some(key) {
                     day = Some(key);
@@ -47,10 +50,10 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
                     });
                     ui.add_space(4.0);
                 }
-                let selected = app.selected_meeting.as_deref() == Some(meeting.id.as_str());
+                let selected = selected_id.as_deref() == Some(meeting.id.as_str());
                 let response = row(ui, app, meeting, selected, now);
                 if response.clicked() {
-                    app.selected_meeting = Some(meeting.id.clone());
+                    selected_id = Some(meeting.id.clone());
                 }
                 if response.double_clicked()
                     && let Some(url) = &meeting.join_url
@@ -60,9 +63,7 @@ pub fn list(app: &mut App, ui: &mut egui::Ui) {
             }
             ui.add_space(12.0);
         });
-    if app.selected_meeting.is_none() {
-        app.selected_meeting = upcoming.first().map(|m| m.id.clone());
-    }
+    app.selected_meeting = selected_id;
     app.actions.extend(actions);
 }
 
@@ -163,65 +164,123 @@ pub fn detail(app: &mut App, ui: &mut egui::Ui) {
         return;
     };
     let now = crate::time::now();
-    ui.add_space(theme::HEADER_HEIGHT + 12.0);
-    Frame::new().inner_margin(Margin::symmetric(32, 0)).show(ui, |ui| {
-        ui.set_max_width(640.0);
-        ui.label(egui::RichText::new(&meeting.subject).font(theme::bold(24.0)).color(palette.text));
-        ui.add_space(6.0);
-        let when = format!(
-            "{} · {}",
-            crate::time::day_label(meeting.start, now),
-            crate::time::span_label(meeting.start, meeting.end, meeting.all_day)
-        );
-        ui.label(egui::RichText::new(when).font(theme::medium(14.0)).color(palette.secondary));
-        ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            if let Some(url) = &meeting.join_url {
-                let join = widgets::pill(ui, &palette, Icon::Video, "Join", true);
-                widgets::on_click(&join, &mut app.actions, Action::JoinMeeting(url.clone()));
-                let copy = widgets::pill(ui, &palette, Icon::Copy, "Copy link", false);
-                widgets::on_click(&copy, &mut app.actions, Action::CopyText(url.clone()));
-            }
-            if let Some(web) = &meeting.web_link {
-                let open = widgets::pill(ui, &palette, Icon::ExternalLink, "Open in Outlook", false);
-                widgets::on_click(&open, &mut app.actions, Action::OpenUrl(web.clone()));
-            }
-        });
-        ui.add_space(20.0);
-        Frame::new()
-            .fill(palette.panel)
-            .stroke(Stroke::new(1.0, palette.outline))
-            .corner_radius(CornerRadius::same(10))
-            .inner_margin(Margin::same(16))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                egui::Grid::new("meeting-facts").num_columns(2).spacing(vec2(18.0, 10.0)).show(ui, |ui| {
-                    let fact = |ui: &mut egui::Ui, label: &str, value: &str| {
-                        ui.label(egui::RichText::new(label).color(palette.dim));
-                        ui.label(egui::RichText::new(value).color(palette.text));
-                        ui.end_row();
-                    };
-                    if let Some(organizer) = &meeting.organizer {
-                        fact(ui, "Organizer", organizer);
-                    }
-                    if let Some(location) = &meeting.location {
-                        fact(ui, "Location", location);
-                    }
-                    fact(ui, "Online", if meeting.join_url.is_some() { "Microsoft Teams meeting" } else { "No" });
-                    if meeting.start > now {
-                        fact(ui, "Starts", &crate::time::until_label(meeting.start, now));
-                    }
+    ui.add_space(theme::HEADER_HEIGHT);
+    egui::ScrollArea::vertical()
+        .id_salt(("meeting", &meeting.id))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            Frame::new()
+                .inner_margin(Margin::symmetric(32, 0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width().min(640.0));
+                    ui.label(
+                        egui::RichText::new(&meeting.subject)
+                            .font(theme::bold(24.0))
+                            .color(palette.text),
+                    );
+                    ui.add_space(6.0);
+                    let when = format!(
+                        "{} · {}",
+                        crate::time::day_label(meeting.start, now),
+                        crate::time::span_label(meeting.start, meeting.end, meeting.all_day)
+                    );
+                    ui.label(
+                        egui::RichText::new(when)
+                            .font(theme::medium(14.0))
+                            .color(palette.secondary),
+                    );
+                    ui.add_space(16.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(url) = &meeting.join_url {
+                            let join = widgets::pill(ui, &palette, Icon::Video, "Join", true);
+                            widgets::on_click(
+                                &join,
+                                &mut app.actions,
+                                Action::JoinMeeting(url.clone()),
+                            );
+                            let copy = widgets::pill(ui, &palette, Icon::Copy, "Copy link", false);
+                            widgets::on_click(
+                                &copy,
+                                &mut app.actions,
+                                Action::CopyText(url.clone()),
+                            );
+                        }
+                        if let Some(web) = &meeting.web_link {
+                            let open = widgets::pill(
+                                ui,
+                                &palette,
+                                Icon::ExternalLink,
+                                "Open in Outlook",
+                                false,
+                            );
+                            widgets::on_click(
+                                &open,
+                                &mut app.actions,
+                                Action::OpenUrl(web.clone()),
+                            );
+                        }
+                    });
+                    ui.add_space(20.0);
+                    Frame::new()
+                        .fill(palette.surface)
+                        .stroke(Stroke::new(1.0, palette.outline))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::same(16))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let value_width = (ui.available_width() - 112.).max(60.);
+                            egui::Grid::new("meeting-facts")
+                                .num_columns(2)
+                                .max_col_width(value_width)
+                                .spacing(vec2(18.0, 10.0))
+                                .show(ui, |ui| {
+                                    let fact = |ui: &mut egui::Ui, label: &str, value: &str| {
+                                        ui.label(egui::RichText::new(label).color(palette.dim));
+                                        ui.add(
+                                            egui::Label::new(
+                                                egui::RichText::new(value).color(palette.text),
+                                            )
+                                            .wrap(),
+                                        );
+                                        ui.end_row();
+                                    };
+                                    if let Some(organizer) = &meeting.organizer {
+                                        fact(ui, "Organizer", organizer);
+                                    }
+                                    if let Some(location) = &meeting.location {
+                                        fact(ui, "Location", location);
+                                    }
+                                    fact(
+                                        ui,
+                                        "Online",
+                                        if meeting.join_url.is_some() {
+                                            "Microsoft Teams meeting"
+                                        } else {
+                                            "No"
+                                        },
+                                    );
+                                    if meeting.start > now {
+                                        fact(
+                                            ui,
+                                            "Starts",
+                                            &crate::time::until_label(meeting.start, now),
+                                        );
+                                    }
+                                });
+                            if let Some(preview) = &meeting.preview {
+                                ui.add_space(12.0);
+                                ui.label(egui::RichText::new(preview).color(palette.secondary));
+                            }
+                        });
+                    ui.add_space(14.0);
+                    ui.label(
+                        egui::RichText::new(
+                            "Wren reminds you five minutes before online meetings start.",
+                        )
+                        .font(theme::regular(12.0))
+                        .color(palette.dim),
+                    );
                 });
-                if let Some(preview) = &meeting.preview {
-                    ui.add_space(12.0);
-                    ui.label(egui::RichText::new(preview).color(palette.secondary));
-                }
-            });
-        ui.add_space(14.0);
-        ui.label(
-            egui::RichText::new("Joining opens the meeting in Teams on the web beside Wren, with its chat here. Wren reminds you five minutes before online meetings start.")
-                .font(theme::regular(12.0))
-                .color(palette.dim),
-        );
-    });
+            ui.add_space(24.);
+        });
 }

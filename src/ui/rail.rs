@@ -1,158 +1,163 @@
-//! The navigation rail: Chat, Teams, Calendar, Calls, and the account.
+//! Sidebar navigation and account controls.
 
-use egui::{CornerRadius, Frame, Sense, vec2};
-
-use crate::model::Availability;
+use egui::{Align, Align2, CornerRadius, Layout, Rect, Sense, UiBuilder, vec2};
 
 use super::widgets;
 use crate::app::App;
-use crate::model::{Action, Section};
+use crate::model::{Action, Availability, Section};
 use crate::theme::{self, Icon};
 
-pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    let palette = app.palette;
-    egui::Panel::left("rail")
-        .exact_size(theme::RAIL_WIDTH)
-        .resizable(false)
-        .show_separator_line(false)
-        .frame(Frame::new().fill(palette.rail))
-        .show(ui, |ui| {
-            let top = egui::Rect::from_min_size(
-                ui.max_rect().min,
-                vec2(theme::RAIL_WIDTH, theme::HEADER_HEIGHT),
-            );
-            widgets::window_drag(ui, top, "rail-drag");
-            ui.add_space(theme::HEADER_HEIGHT + 4.0);
-            ui.vertical_centered(|ui| {
-                ui.spacing_mut().item_spacing.y = 4.0;
-                for section in Section::ALL {
-                    let badge = match section {
-                        Section::Chats => app.unread_chats(),
-                        _ => 0,
-                    };
-                    let response = item(ui, app, section, badge);
-                    widgets::on_click(&response, &mut app.actions, Action::Navigate(section));
-                }
-            });
-            // The account and settings at the bottom.
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                ui.add_space(12.0);
-                let name = app
-                    .profile
-                    .as_ref()
-                    .map(|p| p.display_name.clone())
-                    .unwrap_or_else(|| "You".into());
-                let me = app.me().to_owned();
-                let avatar = widgets::avatar(
-                    ui,
-                    app,
-                    Some(&me).filter(|m| !m.is_empty()).map(String::as_str),
-                    &name,
-                    32.0,
-                    true,
-                )
-                .on_hover_text(format!("{name}\nAccounts and status"))
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-                // Another account has unread chats.
-                if app.other_unread() > 0 {
-                    ui.painter().circle_filled(
-                        avatar.rect.right_top() + vec2(-3.0, 3.0),
-                        4.5,
-                        palette.accent,
-                    );
-                }
-                if std::mem::take(&mut app.open_account_menu) {
-                    egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&avatar));
-                }
-                account_menu(app, &avatar);
-                ui.add_space(6.0);
-                let settings = widgets::icon_button_sized(
-                    ui,
-                    &palette,
-                    Icon::Settings,
-                    "Settings (⌘,)",
-                    36.0,
-                    20.0,
-                    palette.secondary,
-                );
-                widgets::on_click(&settings, &mut app.actions, Action::OpenSettings);
-                if app.demo {
-                    ui.add_space(4.0);
-                    ui.label(
-                        egui::RichText::new("DEMO")
-                            .font(theme::bold(11.0))
-                            .color(palette.accent),
-                    )
-                    .on_hover_text("Sample data. Nothing is sent anywhere.");
-                }
-            });
-        });
-}
-
-fn item(ui: &mut egui::Ui, app: &App, section: Section, badge: usize) -> egui::Response {
-    let palette = &app.palette;
-    let (rect, response) = ui.allocate_exact_size(vec2(56.0, 52.0), Sense::click());
-    let active = app.section == section;
-    if ui.is_rect_visible(rect) {
-        if active || response.hovered() {
-            ui.painter().rect_filled(
-                rect.shrink2(vec2(2.0, 0.0)),
-                CornerRadius::same(10),
-                if active {
-                    palette.surface_active
-                } else {
-                    palette.surface_hover
-                },
-            );
+pub fn show(app: &mut App, ui: &mut egui::Ui, header: Rect, tabs: [Rect; 4], footer: Rect) {
+    let p = app.palette;
+    widgets::window_drag(ui, header, "sidebar-drag");
+    let mut bar = ui.new_child(
+        UiBuilder::new()
+            .max_rect(header.shrink2(vec2(12., 0.)))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    let inset = super::header_inset(ui.ctx(), bar.max_rect().left());
+    bar.add_space(inset);
+    bar.spacing_mut().item_spacing.x = 5.;
+    if bar.available_width() > 152. {
+        bar.add(
+            egui::Image::new(egui::include_image!("../../packaging/icons/wren.svg"))
+                .fit_to_exact_size(vec2(30., 30.))
+                .alt_text("Wren"),
+        );
+    }
+    if bar.available_width() > 120. {
+        bar.label(
+            egui::RichText::new("Wren")
+                .font(theme::bold(18.))
+                .color(p.text),
+        );
+    }
+    bar.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        if app.section == Section::Chats {
+            let new = widgets::icon_button(ui, &p, Icon::Compose, "New chat (⌘N)");
+            widgets::on_click(&new, &mut app.actions, Action::OpenNewChat);
         }
-        if active {
-            let bar = egui::Rect::from_min_size(
-                egui::pos2(rect.left() - 4.0, rect.top() + 14.0),
-                vec2(3.0, 24.0),
-            );
-            ui.painter()
-                .rect_filled(bar, CornerRadius::same(2), palette.accent);
+        let refresh = widgets::icon_button(ui, &p, Icon::Refresh, "Refresh (⌘R)");
+        widgets::on_click(&refresh, &mut app.actions, Action::Refresh);
+        if !app.loading.is_empty() && ui.available_width() > 18. {
+            widgets::loading(ui, p.dim, 14.);
         }
+    });
+    for (index, (section, rect)) in Section::ALL.into_iter().zip(tabs).enumerate() {
+        let response = ui.interact(rect, ui.id().with(("navigation", index)), Sense::click());
+        let active = section == app.section;
         let icon = match section {
             Section::Chats => Icon::Chat,
             Section::Teams => Icon::Teams,
             Section::Calendar => Icon::Calendar,
             Section::Calls => Icon::Phone,
         };
-        let tint = if active {
-            palette.accent
+        let tint = if active || response.hovered() {
+            p.text
         } else {
-            palette.secondary
+            p.secondary
         };
-        let icon_rect = egui::Rect::from_center_size(
-            rect.center_top() + vec2(0.0, 19.0),
-            egui::Vec2::splat(21.0),
-        );
-        icon.image(tint, 21.0).paint_at(ui, icon_rect);
-        ui.painter().text(
-            rect.center_bottom() - vec2(0.0, 9.0),
-            egui::Align2::CENTER_CENTER,
-            section.label(),
-            theme::medium(11.0),
-            if active {
-                palette.text
-            } else {
-                palette.secondary
-            },
-        );
-        if badge > 0 {
-            widgets::badge(ui, palette, icon_rect.right_top() + vec2(3.0, 1.0), badge);
+        if active || response.hovered() || response.has_focus() {
+            ui.painter().rect_filled(
+                rect.shrink2(vec2(2., 0.)),
+                theme::RADIUS,
+                if active {
+                    p.surface_active
+                } else {
+                    p.surface_hover
+                },
+            );
         }
+        let icon_rect = Rect::from_center_size(rect.center_top() + vec2(0., 15.), vec2(18., 18.));
+        icon.image(tint, 18.).paint_at(ui, icon_rect);
+        ui.painter().text(
+            rect.center_bottom() - vec2(0., 12.),
+            Align2::CENTER_CENTER,
+            section.label(),
+            theme::medium(11.),
+            tint,
+        );
+        if section == Section::Chats {
+            let count = app.unread_chats();
+            if count > 0 {
+                widgets::badge(ui, &p, icon_rect.right_top() + vec2(3., 1.), count);
+            }
+        }
+        response.widget_info(|| {
+            egui::WidgetInfo::selected(
+                egui::WidgetType::SelectableLabel,
+                true,
+                active,
+                section.label(),
+            )
+        });
+        widgets::on_click(&response, &mut app.actions, Action::Navigate(section));
+        response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("{} (⌘{})", section.label(), index + 1));
     }
-    let shortcut = match section {
-        Section::Chats => "⌘1",
-        Section::Teams => "⌘2",
-        Section::Calendar => "⌘3",
-        Section::Calls => "⌘4",
+
+    ui.painter().hline(
+        footer.x_range(),
+        footer.top(),
+        egui::Stroke::new(1., p.outline),
+    );
+    let mut bottom = ui.new_child(
+        UiBuilder::new()
+            .max_rect(footer.shrink2(vec2(16., 0.)))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    let name = app
+        .profile
+        .as_ref()
+        .map_or("You", |p| p.display_name.as_str());
+    let me = app.me();
+    let avatar = widgets::avatar(
+        &mut bottom,
+        app,
+        (!me.is_empty()).then_some(me),
+        name,
+        32.,
+        true,
+    );
+    if app.other_unread() > 0 {
+        ui.painter()
+            .circle_filled(avatar.rect.right_top() + vec2(-3., 3.), 4.5, p.accent);
+    }
+    let status = if app.demo {
+        "Demo account".to_owned()
+    } else {
+        app.my_presence
+            .as_ref()
+            .or_else(|| app.presence.get(me))
+            .map(|p| p.describe())
+            .unwrap_or_else(|| "Accounts and status".into())
     };
-    response
-        .on_hover_text(format!("{} ({shortcut})", section.label()))
+    let width = bottom.available_width() - 42.;
+    for (y, text, font, color) in [
+        (-10., name, theme::semibold(13.), p.text),
+        (8., &status, theme::regular(12.), p.secondary),
+    ] {
+        let galley = super::chat_list::elided(ui, text, font, color, width);
+        ui.painter().galley(
+            avatar.rect.right_center() + vec2(10., y - galley.size().y / 2.),
+            galley,
+            color,
+        );
+    }
+    let info = Rect::from_min_size(avatar.rect.right_top(), vec2(width, 32.));
+    let account = avatar
+        .union(ui.interact(info, ui.id().with("account-name"), Sense::click()))
         .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text("Accounts and status");
+    if std::mem::take(&mut app.open_account_menu) {
+        egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&account));
+    }
+    account_menu(app, &account);
+    bottom.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let settings = widgets::icon_button(ui, &p, Icon::Settings, "Settings (⌘,)");
+        widgets::on_click(&settings, &mut app.actions, Action::OpenSettings);
+    });
 }
 
 /// The avatar's menu: accounts, availability, status message, settings.
@@ -160,7 +165,7 @@ fn account_menu(app: &mut App, avatar: &egui::Response) {
     let palette = app.palette;
     let mut actions = Vec::new();
     egui::Popup::menu(avatar)
-        .align(egui::RectAlign::RIGHT_END)
+        .align(egui::RectAlign::TOP_START)
         .gap(8.0)
         .width(280.0)
         .show(|ui| {

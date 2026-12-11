@@ -98,25 +98,25 @@ impl Palette {
     pub fn dark() -> Self {
         Self {
             dark: true,
-            window: Color32::from_rgb(0x17, 0x18, 0x1b),
-            panel: Color32::from_rgb(0x1d, 0x1e, 0x22),
-            rail: Color32::from_rgb(0x13, 0x14, 0x17),
-            surface: Color32::from_rgb(0x25, 0x26, 0x2b),
-            surface_hover: Color32::from_rgb(0x2c, 0x2d, 0x33),
-            surface_active: Color32::from_rgb(0x34, 0x35, 0x3c),
-            outline: Color32::from_rgb(0x30, 0x31, 0x37),
-            text: Color32::from_rgb(0xe9, 0xe9, 0xec),
-            secondary: Color32::from_rgb(0xa3, 0xa5, 0xad),
-            dim: Color32::from_rgb(0x6d, 0x6f, 0x78),
-            accent: Color32::from_rgb(0xe8, 0x8c, 0x3e),
-            accent_hover: Color32::from_rgb(0xf2, 0x9e, 0x55),
-            on_accent: Color32::from_rgb(0x1c, 0x12, 0x08),
+            window: Color32::from_gray(0x0b),
+            panel: Color32::BLACK,
+            rail: Color32::BLACK,
+            surface: Color32::from_gray(0x14),
+            surface_hover: Color32::from_gray(0x1a),
+            surface_active: Color32::from_gray(0x24),
+            outline: Color32::from_gray(0x2b),
+            text: Color32::from_gray(0xf5),
+            secondary: Color32::from_gray(0xac),
+            dim: Color32::from_gray(0x91),
+            accent: Color32::from_rgb(0x83, 0xb4, 0xff),
+            accent_hover: Color32::from_rgb(0xa6, 0xcb, 0xff),
+            on_accent: Color32::BLACK,
             danger: Color32::from_rgb(0xef, 0x5b, 0x5b),
             warning: Color32::from_rgb(0xe3, 0xb3, 0x41),
             success: Color32::from_rgb(0x4c, 0xc3, 0x6e),
             overlay: Color32::from_rgba_premultiplied(0, 0, 0, 150),
             shadow: Color32::from_rgba_premultiplied(0, 0, 0, 110),
-            highlight: Color32::from_rgba_premultiplied(0x3a, 0x25, 0x10, 0x60),
+            highlight: Color32::from_rgb(0x19, 0x24, 0x32),
             link: Color32::from_rgb(0x7c, 0xb4, 0xf5),
         }
     }
@@ -133,16 +133,16 @@ impl Palette {
             outline: Color32::from_rgb(0xdf, 0xdf, 0xe3),
             text: Color32::from_rgb(0x1b, 0x1c, 0x1f),
             secondary: Color32::from_rgb(0x58, 0x5b, 0x63),
-            dim: Color32::from_rgb(0x8c, 0x8e, 0x96),
-            accent: Color32::from_rgb(0xc2, 0x63, 0x18),
-            accent_hover: Color32::from_rgb(0xa8, 0x53, 0x0f),
+            dim: Color32::from_rgb(0x67, 0x69, 0x70),
+            accent: Color32::from_rgb(0x1d, 0x5c, 0xc3),
+            accent_hover: Color32::from_rgb(0x17, 0x4a, 0x9e),
             on_accent: Color32::from_rgb(0xff, 0xff, 0xff),
             danger: Color32::from_rgb(0xd3, 0x34, 0x34),
             warning: Color32::from_rgb(0xa8, 0x6f, 0x12),
             success: Color32::from_rgb(0x1f, 0x8f, 0x4c),
             overlay: Color32::from_rgba_premultiplied(0, 0, 0, 90),
             shadow: Color32::from_rgba_premultiplied(0, 0, 0, 40),
-            highlight: Color32::from_rgb(0xfd, 0xf1, 0xe5),
+            highlight: Color32::from_rgb(0xe7, 0xf0, 0xff),
             link: Color32::from_rgb(0x1f, 0x63, 0xc6),
         }
     }
@@ -244,10 +244,9 @@ pub fn resolve(choice: &ThemeChoice, system_dark: bool) -> Palette {
     }
 }
 
-pub const RAIL_WIDTH: f32 = 64.0;
-pub const HEADER_HEIGHT: f32 = 52.0;
+pub const HEADER_HEIGHT: f32 = 64.0;
 pub const ROW_HEIGHT: f32 = 60.0;
-pub const RADIUS: u8 = 8;
+pub const RADIUS: u8 = rune_core::tok::radius::MD as u8;
 
 pub fn regular(size: f32) -> FontId {
     Weight::Regular.font_id(size)
@@ -392,47 +391,54 @@ pub fn icon(ui: &mut egui::Ui, icon: Icon, size: f32, tint: Color32) -> egui::Re
 /// Initials for an avatar: the first letters of the first and last words.
 pub fn initials(name: &str) -> String {
     use unicode_segmentation::UnicodeSegmentation;
-    let words: Vec<&str> = name
+    let mut words = name
         .split(|c: char| c.is_whitespace() || c == ',' || c == '(')
-        .filter(|w| w.chars().next().is_some_and(char::is_alphanumeric))
-        .collect();
+        .filter(|w| w.chars().next().is_some_and(char::is_alphanumeric));
     let first = |word: &str| {
         word.graphemes(true)
             .next()
             .unwrap_or_default()
             .to_uppercase()
     };
-    match words.as_slice() {
-        [] => "?".into(),
-        [only] => first(only),
-        [head, .., tail] => format!("{}{}", first(head), first(tail)),
+    let Some(head) = words.next() else {
+        return "?".into();
+    };
+    let mut initials = first(head);
+    if let Some(tail) = words.next_back() {
+        initials.push_str(&first(tail));
     }
+    initials
 }
 
 /// A stable colour for a person's avatar, from their id.
 pub fn avatar_color(seed: &str, dark: bool) -> Color32 {
-    const HUES: [(u8, u8, u8); 10] = [
-        (0xd9, 0x7a, 0x34),
-        (0x3f, 0x8f, 0xd2),
-        (0x8e, 0x6b, 0xd6),
-        (0x2e, 0xa6, 0x7f),
-        (0xd2, 0x5b, 0x8a),
-        (0xc9, 0xa2, 0x27),
-        (0x5b, 0x8a, 0x3a),
-        (0x4f, 0x6d, 0xd1),
-        (0xc0, 0x4f, 0x45),
-        (0x2b, 0x9a, 0xb0),
-    ];
+    avatar_pair(seed, dark).0
+}
+
+// Perceptually matched tints keep initials legible without a wall of saturated circles.
+pub fn avatar_pair(seed: &str, dark: bool) -> (Color32, Color32) {
+    type Swatches = [(Color32, Color32); 12];
+    static DARK: std::sync::OnceLock<Swatches> = std::sync::OnceLock::new();
+    static LIGHT: std::sync::OnceLock<Swatches> = std::sync::OnceLock::new();
+    let swatches = if dark { &DARK } else { &LIGHT }.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let paint = |l, c| {
+                let [r, g, b, _] = rune_core::oklch_mapped(l, c, i as f32 * 30.0 + 15.0)
+                    .premul_srgb(1.0)
+                    .map(|v| (v * 255.).round() as u8);
+                Color32::from_rgb(r, g, b)
+            };
+            if dark {
+                (paint(0.32, 0.051), paint(0.87, 0.085))
+            } else {
+                (paint(0.92, 0.042), paint(0.39, 0.105))
+            }
+        })
+    });
     let hash = seed.bytes().fold(0xcbf29ce484222325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
     });
-    let (r, g, b) = HUES[(hash % HUES.len() as u64) as usize];
-    let color = Color32::from_rgb(r, g, b);
-    if dark {
-        color.gamma_multiply(0.85)
-    } else {
-        color
-    }
+    swatches[(hash % swatches.len() as u64) as usize]
 }
 
 #[cfg(test)]

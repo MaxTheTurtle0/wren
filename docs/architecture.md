@@ -61,7 +61,7 @@ account already open is retired.
 | `main.rs` | CLI, logging, single instance, tray, the eframe window and the window shell (`fastframe-shell`), screenshot mode |
 | `app.rs` | `App` state, event handling, the action reducer, optimistic sends, message merging |
 | `model.rs` | Wren's own types (`Chat`, `Message`, `Team`, `Channel`, `Meeting`, `Presence`, `Action`, …) |
-| `ui/` | Views: rail, chat list, teams tree, conversation (virtualized history, composer, threads), calendar, calls, welcome/sign-in, overlays (⌘K switcher, settings, shortcuts), widgets, rich text |
+| `ui/` | Views: Rune workspace, sidebar navigation, chat list, teams tree, conversation (virtualized history, composer, threads), calendar, calls, welcome/sign-in, overlays (⌘K switcher, settings, shortcuts), widgets, rich text |
 | `html.rs` | Teams HTML → `RichText` (a tolerant tokenizer, no browser engine) and composer markdown → HTML |
 | `backend.rs`, `backend/worker.rs` | The runtime thread, `Command`/`Event`, and the worker's tasks |
 | `auth/` | Entra ID: PKCE authorize URL, loopback listener, token endpoint (code, refresh, device code), `Session` with refresh-token rotation |
@@ -92,6 +92,15 @@ Signing out deletes that account's refresh token and folder.
 
 ## Rendering and performance
 
+- **Workspace layout.** `ui::workspace` stores a fixed flex tree in
+  `rune-taffy`. Resizing the window or dragging the sidebar divider recomputes
+  the regions. The view reuses the resulting rectangles between changes,
+  including while messages arrive. The visible sidebar shrinks to leave room
+  for chat without changing the saved width. `rune-core` supplies spacing,
+  corner radii and gamut-mapped OKLCH avatar colours. These two crates use
+  neither Rune's event loop nor its GPU renderer. The existing egui widgets
+  continue to use one GL surface, AccessKit and the fastframe winit fork.
+
 - **Shared text fields.** `ui::widgets::text_field` applies input padding and
   the same font to placeholder and entered text, so empty and filled search
   fields keep the same height. Settings and sign-in reuse it for their fields.
@@ -101,7 +110,7 @@ Signing out deletes that account's refresh token and folder.
   for an idle client, most importantly egui's busy-loop fix.
 - **Virtualized lists.** The chat list uses fixed-height rows
   (`ScrollArea::show_rows`). The message history keeps a height per message,
-  uses a prefix-sum index to find rows within two viewports of the screen,
+  uses a prefix-sum index with 35% of a viewport of overscan (at least 180 points) on each side,
   and estimates the rest. Unchanged frames avoid scanning the full history.
   RAM retains at most 12 conversations and 2,000 inactive messages and replies,
   except conversations with unsent messages or replies. The active history

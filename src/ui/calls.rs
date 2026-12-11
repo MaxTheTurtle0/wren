@@ -93,71 +93,113 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         vec2(ui.max_rect().width(), theme::HEADER_HEIGHT),
     );
     widgets::window_drag(ui, header, "calls-drag");
-    ui.add_space(theme::HEADER_HEIGHT + 12.0);
-    egui::ScrollArea::vertical().id_salt("calls-page").auto_shrink([false, false]).show(ui, |ui| {
-        Frame::new().inner_margin(Margin::symmetric(32, 0)).show(ui, |ui| {
-            ui.set_max_width(680.0);
-            ui.label(egui::RichText::new("Calls and meetings").font(theme::bold(24.0)).color(palette.text));
-            ui.add_space(6.0);
-            let place = match app.opener() {
-                crate::calling::Opener::AppWindow(browser) => format!("Teams on the web, in a {} window beside Wren", browser.kind.short()),
-                crate::calling::Opener::Browser => "Teams on the web, in your default browser".to_owned(),
-                crate::calling::Opener::TeamsApp => "the Microsoft Teams app".to_owned(),
-            };
-            ui.label(egui::RichText::new(format!("Calls and meetings open in {place}. The call itself runs in Microsoft's own client, so it costs nothing extra; Wren shows the meeting chat and follows the call. Change this in Settings.")).color(palette.secondary));
-            ui.add_space(18.0);
-
-            // Join by link.
-            let link_id = egui::Id::new("wren-join-link");
-            let mut link: String = ui.ctx().data(|d| d.get_temp(link_id)).unwrap_or_default();
+    ui.add_space(theme::HEADER_HEIGHT);
+    egui::ScrollArea::vertical()
+        .id_salt("calls-page")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
             Frame::new()
-                .fill(palette.panel)
-                .stroke(Stroke::new(1.0, palette.outline))
-                .corner_radius(CornerRadius::same(10))
-                .inner_margin(Margin::same(16))
+                .inner_margin(Margin::symmetric(32, 0))
                 .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.label(egui::RichText::new("Join a meeting").font(theme::semibold(15.0)).color(palette.text));
+                    ui.set_width(ui.available_width().min(680.0));
+                    ui.label(
+                        egui::RichText::new("Calls and meetings")
+                            .font(theme::bold(24.0))
+                            .color(palette.text),
+                    );
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
-                        let field = egui::TextEdit::singleline(&mut link)
-                            .hint_text("Paste a Teams meeting link")
-                            .desired_width(ui.available_width() - 90.0)
-                            .margin(Margin::symmetric(8, 6));
-                        let response = ui.add(field);
-                        let valid = crate::calling::is_teams_link(link.trim());
-                        let join = ui.add_enabled(valid, egui::Button::new("Join").min_size(vec2(72.0, 30.0)));
-                        let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                        if valid && (join.clicked() || enter) {
-                            app.actions.push(Action::JoinMeeting(link.trim().to_owned()));
-                            link.clear();
+                    let place = match app.opener() {
+                        crate::calling::Opener::AppWindow(browser) => {
+                            format!("Teams on the web using {}", browser.kind.short())
                         }
-                    });
-                });
-            ui.ctx().data_mut(|d| d.insert_temp(link_id, link));
-            ui.add_space(18.0);
-
-            ui.label(egui::RichText::new("What works today").font(theme::semibold(15.0)).color(palette.text));
-            ui.add_space(6.0);
-            egui::Grid::new("call-capabilities").num_columns(3).spacing(vec2(16.0, 10.0)).striped(false).show(ui, |ui| {
-                for capability in CAPABILITIES {
-                    ui.label(egui::RichText::new(capability.name).font(theme::medium(13.0)).color(palette.text));
-                    let color = match capability.status {
-                        "Works" => palette.success,
-                        "Not possible" => palette.danger,
-                        _ => palette.warning,
+                        crate::calling::Opener::Browser => {
+                            "Teams on the web, in your default browser".to_owned()
+                        }
+                        crate::calling::Opener::TeamsApp => "the Microsoft Teams app".to_owned(),
                     };
-                    ui.label(egui::RichText::new(capability.status).font(theme::semibold(12.0)).color(color));
-                    ui.add(egui::Label::new(egui::RichText::new(capability.detail).font(theme::regular(12.0)).color(palette.secondary)).wrap());
-                    ui.end_row();
-                }
-            });
-            ui.add_space(14.0);
-            ui.label(
-                egui::RichText::new("Calls open in Teams. Use the Teams window for audio, video and call controls.")
-                    .font(theme::regular(12.0))
-                    .color(palette.dim),
-            );
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Calls open in {place}. You can keep chatting here."
+                        ))
+                        .color(palette.secondary),
+                    );
+                    ui.add_space(18.0);
+
+                    // Join by link.
+                    let link_id = egui::Id::new("wren-join-link");
+                    let mut link: String =
+                        ui.ctx().data(|d| d.get_temp(link_id)).unwrap_or_default();
+                    Frame::new()
+                        .fill(palette.surface)
+                        .stroke(Stroke::new(1.0, palette.outline))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::same(16))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.label(
+                                egui::RichText::new("Join a meeting")
+                                    .font(theme::semibold(15.0))
+                                    .color(palette.text),
+                            );
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                let field = egui::TextEdit::singleline(&mut link)
+                                    .hint_text("Paste a Teams meeting link")
+                                    .desired_width(ui.available_width() - 100.0)
+                                    .margin(Margin::symmetric(8, 6));
+                                let response = ui.add(field);
+                                let valid = crate::calling::is_teams_link(link.trim());
+                                let join = ui.add_enabled(
+                                    valid,
+                                    egui::Button::new("Join").min_size(vec2(72.0, 30.0)),
+                                );
+                                let enter = response.lost_focus()
+                                    && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                if valid && (join.clicked() || enter) {
+                                    app.actions
+                                        .push(Action::JoinMeeting(link.trim().to_owned()));
+                                    link.clear();
+                                }
+                            });
+                        });
+                    ui.ctx().data_mut(|d| d.insert_temp(link_id, link));
+                    ui.add_space(18.0);
+
+                    ui.label(
+                        egui::RichText::new("Call features")
+                            .font(theme::semibold(15.0))
+                            .color(palette.text),
+                    );
+                    for capability in CAPABILITIES {
+                        ui.add_space(4.);
+                        ui.separator();
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                egui::RichText::new(capability.name)
+                                    .font(theme::medium(13.))
+                                    .color(palette.text),
+                            );
+                            let color = match capability.status {
+                                "Works" => palette.success,
+                                "Not possible" => palette.secondary,
+                                _ => palette.warning,
+                            };
+                            ui.label(
+                                egui::RichText::new(capability.status)
+                                    .font(theme::semibold(12.))
+                                    .color(color),
+                            );
+                        });
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(capability.detail)
+                                    .font(theme::regular(13.))
+                                    .color(palette.secondary),
+                            )
+                            .wrap(),
+                        );
+                    }
+                    ui.add_space(24.);
+                });
         });
-    });
 }
