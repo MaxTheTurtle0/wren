@@ -6551,7 +6551,7 @@ dependencies = [
 
 [[package]]
 name = "wren"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "anyhow",
  "apple-native-keyring-store",

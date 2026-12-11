@@ -1139,6 +1139,82 @@ mod tests {
         assert!(rt.state.app.overlay.is_none());
     }
     #[test]
+    fn chat_messages_land_on_the_first_frame() {
+        fn assert_landed(rt: &mut Runtime<State>) {
+            let id = rt.state.app.open.as_ref().unwrap();
+            let last = rt.state.app.conversations[id]
+                .messages
+                .last()
+                .unwrap()
+                .id
+                .clone();
+            let first = rt.presented(&last).expect("latest row visible");
+            let offset = rt.scroll_offset_f64("history");
+            rt.settle_all();
+            rt.frame(1. / 60.);
+            assert_eq!(
+                first,
+                rt.presented(&last).unwrap(),
+                "{last} moved after appearing"
+            );
+            assert_eq!(offset, rt.scroll_offset_f64("history"));
+            assert_eq!(rt.scroll_at_bottom("history"), Some(true));
+        }
+
+        fn receive(rt: &mut Runtime<State>, key: &str) {
+            rt.update(|s, _| {
+                let conversation = s.app.open.clone().unwrap();
+                let created = s.app.conversations[&conversation]
+                    .messages
+                    .last()
+                    .unwrap()
+                    .created
+                    + 1;
+                s.app.handle(
+                    Event::Messages {
+                        conversation,
+                        messages: vec![Message {
+                            id: key.into(),
+                            author_id: Some("u-ada".into()),
+                            author: "Ada".into(),
+                            body: crate::html::RichText::plain("Incoming message"),
+                            created,
+                            ..Default::default()
+                        }],
+                        merge: crate::backend::Merge::Changes,
+                        more: None,
+                        cached: false,
+                    },
+                    &s.ctx,
+                );
+                s.dirty = true;
+            });
+            rt.frame(1. / 60.);
+        }
+
+        let mut rt = demo();
+        rt.set_viewport((1000., 540.), 1.);
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        click(&mut rt, "c-19:demo-launch@thread.v2");
+        assert_landed(&mut rt);
+        click(&mut rt, "composer");
+        rt.paste("Ready to go");
+        rt.frame(1. / 60.);
+        click(&mut rt, "send");
+        assert_landed(&mut rt);
+        receive(&mut rt, "incoming");
+        assert_landed(&mut rt);
+
+        rt.update(|_, tx| tx.scroll_to_instant("history", 0., 20.));
+        rt.frame(1. / 60.);
+        assert_eq!(rt.scroll_pinned("history"), Some(false));
+        let reading = rt.scroll_offset_f64("history");
+        receive(&mut rt, "while-reading");
+        assert_eq!(rt.scroll_offset_f64("history"), reading);
+    }
+
+    #[test]
     fn composer_paste_and_send_survive_resize() {
         let mut rt = demo();
         let id = rt.state.app.open.clone().unwrap();

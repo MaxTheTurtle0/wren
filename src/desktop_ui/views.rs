@@ -605,6 +605,8 @@ fn conversation(
         .virtual_rows_version((a.active, id, s.revision));
     let history = col()
         .key("history")
+        // Virtual rows need a growth stack, but messages arrive at their full height.
+        .instant_changes()
         .grow(1.)
         .h(0.)
         .w_full()

@@ -1,6 +1,6 @@
 # Feature support
 
-Wren 0.3.6 uses Rune throughout. The Graph capabilities below carry forward
+Wren 0.3.7 uses Rune throughout. The Graph capabilities below carry forward
 from 0.2. Earlier live acceptance results describe the build tested at the
 time. The Rune client supports Dark, Light and System. It uses fitted image
 previews and a standalone performance probe. The previous named palettes,
@@ -20,7 +20,7 @@ previews and a standalone performance probe. The previous named palettes,
 | Feature | Status | Notes |
 |---|---|---|
 | Chat list (1:1, group, meeting chats), unread state | Works | `GET /me/chats` with members and newest message. All, Unread and Groups filter the list locally and apply to Alt ↑/↓. |
-| Message history with paging | Works | 50 per page; follows Graph paging links, with a timestamp cursor after reopening; cached older pages load first and preserve the visible row |
+| Message history with paging | Works | Messages appear at full height on the first frame. History loads 50 per page, follows Graph paging links and uses a timestamp cursor after reopening. Cached older pages load first and preserve the visible row. |
 | Send messages (rich text from light markdown) | Works | Optimistic, with retry on failure. Enter sends when the mention menu is closed. Shift+Enter adds a line, including while editing or showing mention suggestions. Long drafts scroll inside a bounded editor, keeping history and composer controls visible |
 | Quote replies in chats | Works | `replyWithQuote` |
 | Quick reactions | Works | `setReaction` / `unsetReaction`; legacy names mapped to emoji |
