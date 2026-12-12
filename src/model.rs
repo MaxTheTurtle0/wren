@@ -482,6 +482,7 @@ pub enum Action {
     AttachFiles,
     Paste {
         conversation: ConversationId,
+        image: crate::clipboard::PasteSource,
         range: (usize, usize),
         text: String,
     },
@@ -491,6 +492,7 @@ pub enum Action {
     AddFiles(Vec<std::path::PathBuf>),
     /// Removes a file from the draft, by position.
     RemoveFile(usize),
+    RemoveImage(usize),
     LoadPhoto(String),
     LoadMedia(String),
 

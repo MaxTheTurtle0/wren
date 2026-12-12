@@ -1079,6 +1079,9 @@ impl App {
                         {
                             self.toast(ToastKind::Error, "The pasted images are too large for one message. Send them separately.");
                         } else {
+                            // Rune loads small thumbnails for the active draft. Decode a
+                            // larger preview only on open or send.
+                            #[cfg(feature = "legacy")]
                             crate::images::include(ctx, image.uri(), image.png.clone());
                             draft.images.push(image);
                         }
@@ -1101,6 +1104,8 @@ impl App {
                             draft.paste_cursor = Some(start + text.chars().count());
                         } else if let Err(error) = result {
                             self.toast(ToastKind::Error, error);
+                        } else {
+                            self.toast(ToastKind::Info, "Copy an image first, then paste it here.");
                         }
                     }
                 }
@@ -1668,7 +1673,16 @@ impl App {
                 mentions,
                 files,
                 images,
-            } => self.send(conversation, text, reply_to, mentions, files, images),
+            } => {
+                // The optimistic message uses the normal inline-image cache,
+                // independent of the composer's short-lived thumbnails.
+                for image in &images {
+                    if !crate::images::contains(ctx, &image.uri()) {
+                        crate::images::include(ctx, image.uri(), image.png.clone());
+                    }
+                }
+                self.send(conversation, text, reply_to, mentions, files, images);
+            }
             Action::Edit {
                 conversation,
                 message,
@@ -1844,6 +1858,7 @@ impl App {
             }
             Action::Paste {
                 conversation,
+                image,
                 range,
                 text,
             } => {
@@ -1853,6 +1868,7 @@ impl App {
                     .pending_pastes += 1;
                 self.backend.send(Command::Paste {
                     conversation,
+                    image,
                     range,
                     text,
                 });
@@ -1864,6 +1880,14 @@ impl App {
                     && index < draft.files.len()
                 {
                     draft.files.remove(index);
+                }
+            }
+            Action::RemoveImage(index) => {
+                if let Some(open) = self.open.clone()
+                    && let Some(draft) = self.drafts.get_mut(&open)
+                    && index < draft.images.len()
+                {
+                    draft.images.remove(index);
                 }
             }
             Action::LoadPhoto(user) => {

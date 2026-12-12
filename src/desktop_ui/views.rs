@@ -987,25 +987,8 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
                     .child(t.tool(&X, "Remove attachment", Action::RemoveFile(n))),
             );
         }
-        for (n, img) in d.images.iter().enumerate() {
-            box_ui = box_ui.child(
-                row()
-                    .center_y()
-                    .child(t.button("Preview image", Action::PreviewImage(img.uri())))
-                    .child(
-                        t.control("Remove image")
-                            .w(32.)
-                            .child(glyph(&X, 16., t.fg))
-                            .on_press(move |s: &mut State| {
-                                if let Some(id) = s.app.open.clone()
-                                    && let Some(d) = s.app.drafts.get_mut(&id)
-                                    && n < d.images.len()
-                                {
-                                    d.images.remove(n);
-                                }
-                            }),
-                    ),
-            );
+        if !d.images.is_empty() || d.pending_pastes > 0 {
+            box_ui = box_ui.child(attachments::draft_images(s, t, d));
         }
     }
     let mut edit = text_input(&s.fields.composer, TextStyle::new(14., 400.))
@@ -1016,6 +999,14 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
         .color(t.fg)
         .caret_color(t.accent)
         .on_edit(|s: &mut State| &mut s.fields.composer)
+        .on_input_paste(|s: &mut State, content, _| {
+            let Some(image) = content.image() else {
+                // Rune owns ordinary text replacement, undo and cursor movement.
+                return false;
+            };
+            s.paste_image(PasteSource::Snapshot(image.clone()));
+            true
+        })
         .on_submit(|s: &mut State, _| s.send());
     if let Some(draft) = a.drafts.get(id)
         && draft.editing.is_none()
@@ -1035,15 +1026,8 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
             t.control("Paste image")
                 .w(32.)
                 .child(glyph(&IMAGE, 17., t.muted))
-                .on_press(|s: &mut State| {
-                    if let Some(id) = s.app.open.clone() {
-                        s.action(Action::Paste {
-                            conversation: id,
-                            range: (0, 0),
-                            text: String::new(),
-                        });
-                    }
-                }),
+                .key("paste-image")
+                .on_press(|s: &mut State| s.paste_image(PasteSource::Clipboard)),
         )
         .child(
             t.control("Mention")

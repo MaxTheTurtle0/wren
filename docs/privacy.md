@@ -43,7 +43,7 @@
 - **Pasted images** stay in memory as PNGs until you send the message. They
   use Graph hosted content, so the image follows the conversation's access
   rules and needs no OneDrive sharing link or Files.ReadWrite permission.
-  Clipboard contents are read only when you paste into a focused composer.
+  Wren reads clipboard images only when you paste into the composer or use Paste image.
 - **Presence.** While "Show me as available while I use Wren" is on (the
   default), Wren tells Microsoft you are active when you use it, at most
   every 4 minutes and only after input. Microsoft shows you as inactive

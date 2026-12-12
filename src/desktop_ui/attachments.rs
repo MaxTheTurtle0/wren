@@ -1,6 +1,61 @@
 use super::*;
 use crate::app::Image;
 
+/// Keep the composer one row tall even for several screenshots.
+pub(super) fn draft_images(s: &State, t: Theme, draft: &crate::app::Draft) -> El {
+    let mut strip = row()
+        .key("draft-images")
+        .w_full()
+        .h(84.)
+        .gap(8.)
+        .center_y()
+        .scroll_x();
+    for (n, image) in draft.images.iter().enumerate() {
+        let uri = image.uri();
+        let mut preview = t
+            .control("Preview image")
+            .key(format!("preview-image-{n}"))
+            .size(112., 76.)
+            .fill(t.bg)
+            .border(1., t.line)
+            .help(format!("Open image · {} × {}", image.width, image.height));
+        if let Some(thumb) = s.thumbnails.get(&uri)
+            && thumb.intrinsic_size().is_some()
+        {
+            preview = preview.pixels_fit(thumb.pixels(), rune::SurfaceFit::Fit);
+        } else {
+            preview = preview.child(glyph(&IMAGE, 20., t.muted));
+        }
+        strip = strip.child(
+            el().size(112., 76.)
+                .child(
+                    preview
+                        .on_press(move |s: &mut State| s.action(Action::PreviewImage(uri.clone()))),
+                )
+                .child(
+                    t.tool(&X, "Remove image", Action::RemoveImage(n))
+                        .key(format!("remove-image-{n}"))
+                        .absolute(84., 4.)
+                        .size(24., 24.)
+                        .radius(12.)
+                        .fill(t.field)
+                        .border(1., t.line),
+                ),
+        );
+    }
+    if draft.pending_pastes > 0 {
+        strip = strip.child(
+            row()
+                .key("pending-image")
+                .center_y()
+                .gap(8.)
+                .child(glyph(&IMAGE, 17., t.muted))
+                .child(line("Preparing image…", 13., 400., t.muted)),
+        );
+    }
+    strip
+}
+
 /// Keep a place for the picture while the backend checks disk and Graph.
 /// The image cache wakes Rune when decoding finishes.
 pub(super) fn inline_image(

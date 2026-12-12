@@ -106,6 +106,7 @@ pub enum Command {
     CachedMessages(ConversationId),
     Paste {
         conversation: ConversationId,
+        image: crate::clipboard::PasteSource,
         range: (usize, usize),
         text: String,
     },

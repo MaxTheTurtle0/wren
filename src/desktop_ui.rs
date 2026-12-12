@@ -4,6 +4,7 @@ use crate::{
     app::{App, Overlay},
     backend::AuthStatus,
     chat_filter::Tab,
+    clipboard::PasteSource,
     model::*,
     settings::ThemeChoice,
     time,
@@ -99,6 +100,7 @@ pub struct State {
     pub app: App,
     ctx: UiContext,
     fields: Fields,
+    thumbnails: std::collections::HashMap<String, rune::Image>,
     page: Page,
     selected: Option<String>,
     confirm: Option<String>,
@@ -123,6 +125,7 @@ impl State {
             app,
             ctx,
             fields: Fields::default(),
+            thumbnails: Default::default(),
             page: Page::default(),
             selected: None,
             confirm: None,
@@ -275,6 +278,33 @@ impl State {
         self.confirm = None;
         self.dirty = true;
     }
+    fn paste_image(&mut self, image: PasteSource) {
+        if let Some(conversation) = self.app.open.clone() {
+            self.action(Action::Paste {
+                conversation,
+                image,
+                range: (0, 0),
+                text: String::new(),
+            });
+        }
+    }
+    fn sync_thumbnails(&mut self) {
+        let Some(cache) = &self.ctx.cache else { return };
+        let images = self
+            .app
+            .open
+            .as_ref()
+            .and_then(|id| self.app.drafts.get(id))
+            .map_or(&[][..], |draft| draft.images.as_slice());
+        self.thumbnails
+            .retain(|uri, _| images.iter().any(|img| img.uri_ref() == uri));
+        for image in images {
+            if !self.thumbnails.contains_key(image.uri_ref()) {
+                self.thumbnails
+                    .insert(image.uri(), cache.load_scaled(image.png.clone(), 112., 2.));
+            }
+        }
+    }
     fn send(&mut self) {
         self.save_draft();
         let Some(id) = self.app.open.clone() else {
@@ -390,6 +420,7 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     if dirty {
         s.revision = s.revision.wrapping_add(1);
         s.index();
+        s.sync_thumbnails();
     }
     s.mentions.update(
         &s.fields.composer,
@@ -473,32 +504,6 @@ fn key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
                 return false;
             };
             s.action(Action::StartEdit(m.id.clone()));
-        }
-        Key::Command('v')
-            if tx.focus_within("composer")
-                && s.app.overlay.is_none()
-                && !s.app.backend.is_detached() =>
-        {
-            let Some(id) = s.app.open.clone() else {
-                return false;
-            };
-            let account = s.app.active;
-            tx.read_clipboard(move |s: &mut State, content, tx| {
-                if account != s.app.active || s.app.open.as_ref() != Some(&id) {
-                    return;
-                }
-                if !content.text().is_empty() {
-                    s.fields.composer.insert(content.text());
-                    s.save_draft();
-                } else {
-                    s.action(Action::Paste {
-                        conversation: id,
-                        range: (0, 0),
-                        text: String::new(),
-                    });
-                }
-                tx.focus("composer", false);
-            });
         }
         Key::Command('w') => tx.close_window(),
         Key::Command('k') => {
@@ -1145,6 +1150,144 @@ mod tests {
         click(&mut rt, "close-dialog");
         assert!(rt.state.app.overlay.is_none());
     }
+    #[test]
+    fn composer_pastes_image_snapshot_once_and_keeps_text_editing_native() {
+        let mut rt = demo();
+        let clipboard = rune::clipboard::memory();
+        rt.use_clipboard(&clipboard);
+        let (backend, mut commands) = Backend::recording();
+        rt.update(|s, _| {
+            s.app.backend = backend;
+            s.ctx.cache = Some(rune::ImageCache::new(Arc::new(|| {})));
+        });
+        let chat = rt.state.app.open.clone().unwrap();
+        click(&mut rt, "composer");
+        rt.paste("hello 👋");
+        rt.frame(0.);
+        let image = rune::ClipboardImage::from_rgba(2, 1, &[200; 8]).unwrap();
+        for fallback in ["", "https://example.com/image.png"] {
+            clipboard.set_content(rune::ClipboardContent::new(fallback).with_image(image.clone()));
+            rt.update(|_, tx| tx.request_paste());
+            rt.frame(0.);
+            clipboard.set_content(rune::ClipboardContent::new("changed"));
+            assert_eq!(rt.state.fields.composer.text, "hello 👋");
+            assert_eq!(rt.state.app.drafts[&chat].pending_pastes, 1);
+            assert!(rt.find("pending-image").is_some());
+            rt.update(|s, _| s.send());
+            let Command::Paste {
+                conversation,
+                range,
+                text,
+                image: snapshot,
+            } = commands.try_recv().unwrap()
+            else {
+                panic!("expected image paste")
+            };
+            assert_eq!(conversation, chat);
+            assert!(matches!(&snapshot, PasteSource::Snapshot(i) if i == &image));
+            assert!(commands.try_recv().is_err());
+            let result = crate::clipboard::read_image(snapshot);
+            rt.update(|s, _| {
+                s.app.handle(
+                    Event::Pasted {
+                        conversation,
+                        range,
+                        text,
+                        image: result,
+                    },
+                    &s.ctx,
+                );
+                s.dirty = true;
+            });
+            rt.frame(0.);
+            let thumbnail = rt.state.thumbnails.values().next().unwrap();
+            assert_eq!(thumbnail.wait().unwrap(), [2, 1]);
+            assert_eq!(rt.state.app.drafts[&chat].pending_pastes, 0);
+        }
+        assert_eq!(rt.state.app.drafts[&chat].images.len(), 2);
+        assert_eq!(rt.state.thumbnails.len(), 1);
+        click(&mut rt, "preview-image-0");
+        assert!(matches!(
+            rt.state.app.overlay,
+            Some(Overlay::ImagePreview(_))
+        ));
+        click(&mut rt, "close-dialog");
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        assert!(rt.state.app.overlay.is_none());
+        click(&mut rt, "remove-image-0");
+        assert!(rt.state.app.overlay.is_none());
+        assert_eq!(rt.state.app.drafts[&chat].images.len(), 1);
+        click(&mut rt, "remove-image-0");
+        assert!(rt.state.thumbnails.is_empty());
+        assert!(rt.find("draft-images").is_none());
+        assert_eq!(rt.state.fields.composer.text, "hello 👋");
+    }
+
+    #[test]
+    fn sending_a_draft_keeps_the_image_visible_without_opening_a_preview() {
+        let mut rt = demo();
+        let image = crate::clipboard::encode_rgba(1, 1, &[10, 20, 30, 255]).unwrap();
+        let uri = image.uri();
+        rt.update(|s, _| {
+            s.ctx.cache = Some(rune::ImageCache::new(Arc::new(|| {})));
+            let id = s.app.open.clone().unwrap();
+            s.app.drafts.entry(id).or_default().images.push(image);
+            s.dirty = true;
+        });
+        rt.frame(0.);
+        assert!(rt.state.thumbnails.contains_key(&uri));
+        assert!(!images::contains(&rt.state.ctx, &uri));
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        click(&mut rt, "send");
+        assert!(images::contains(&rt.state.ctx, &uri));
+        rt.frame(1. / 60.);
+        assert!(rt.state.thumbnails.is_empty());
+        assert!(matches!(
+            rt.state.app.media.get(&uri),
+            Some(crate::app::Image::Ready(_))
+        ));
+    }
+
+    #[test]
+    fn paste_image_button_explains_empty_clipboard() {
+        let mut rt = demo();
+        let (backend, mut commands) = Backend::recording();
+        rt.update(|s, _| s.app.backend = backend);
+        click(&mut rt, "paste-image");
+        let Command::Paste {
+            conversation,
+            range,
+            text,
+            image: PasteSource::Clipboard,
+        } = commands.try_recv().unwrap()
+        else {
+            panic!("expected clipboard request")
+        };
+        rt.update(|s, _| {
+            s.app.handle(
+                Event::Pasted {
+                    conversation,
+                    range,
+                    text,
+                    image: Ok(None),
+                },
+                &s.ctx,
+            );
+            s.dirty = true;
+        });
+        rt.frame(0.);
+        assert!(rt.find("pending-image").is_none());
+        assert!(
+            rt.state
+                .app
+                .toasts
+                .iter()
+                .any(|t| t.text.contains("Copy an image"))
+        );
+    }
+
     #[test]
     fn inline_images_load_on_visibility_once_and_retry_only_on_request() {
         let mut rt = demo();

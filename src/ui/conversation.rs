@@ -1519,6 +1519,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, conversation: &ConversationId) {
                                 for text in pastes {
                                     paste_requested = true;
                                     actions.push(Action::Paste {
+                                        image: crate::clipboard::PasteSource::Clipboard,
                                         conversation: conversation.clone(),
                                         range,
                                         text,

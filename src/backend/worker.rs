@@ -262,14 +262,16 @@ impl Worker {
             Command::LoadReplies { conversation, root } => self.load_replies(conversation, root),
             Command::Paste {
                 conversation,
+                image,
                 range,
                 text,
             } => {
                 let out = self.out.clone();
                 tokio::spawn(async move {
-                    let image = tokio::task::spawn_blocking(crate::clipboard::read_image)
-                        .await
-                        .unwrap_or(Err("The clipboard could not be read."));
+                    let image =
+                        tokio::task::spawn_blocking(move || crate::clipboard::read_image(image))
+                            .await
+                            .unwrap_or(Err("The clipboard could not be read."));
                     out.send(Event::Pasted {
                         conversation,
                         range,
