@@ -17,6 +17,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+mod attachments;
 mod dialogs;
 mod pickers;
 mod views;
@@ -1144,6 +1145,165 @@ mod tests {
         click(&mut rt, "close-dialog");
         assert!(rt.state.app.overlay.is_none());
     }
+    #[test]
+    fn inline_images_load_on_visibility_once_and_retry_only_on_request() {
+        let mut rt = demo();
+        let (backend, mut commands) = Backend::recording();
+        let hosted =
+            "https://graph.microsoft.com/v1.0/chats/c/messages/m/hostedContents/img/$value";
+        let earlier = hosted.replace("/img/", "/older/");
+        let mut media = || {
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .filter_map(|cmd| {
+                    if let Command::Media(url) = cmd {
+                        Some(url)
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        rt.update(|s, _| {
+            s.app.demo = false;
+            s.app.backend = backend;
+            s.ctx.cache = Some(rune::ImageCache::new(Arc::new(|| {})));
+            let id = s.app.open.clone().unwrap();
+            let rows = &mut s.app.conversations.get_mut(&id).unwrap().messages;
+            *rows = (0..60)
+                .map(|i| Message {
+                    id: format!("media-{i}"),
+                    created: i,
+                    author_id: Some("u-ada".into()),
+                    body: match i {
+                        0 => crate::html::parse(&format!(r#"<img src="{earlier}">"#)),
+                        59 => crate::html::parse(&format!(
+                            r#"<img src="https://outside.example/pixel">
+                        <img src="{hosted}" width="160" height="90" alt="Photo">
+                        <img src="{hosted}" width="160" height="90">"#
+                        )),
+                        _ => crate::html::RichText::plain("Some context"),
+                    },
+                    ..Default::default()
+                })
+                .collect();
+            s.app.scroll_to_end = 1;
+            s.dirty = true;
+        });
+        rt.frame(1. / 60.);
+        // Rune delivers visibility callbacks on the frame after layout.
+        rt.frame(1. / 60.);
+        assert_eq!(media(), [hosted]);
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("External image blocked"))
+        );
+        rt.update(|s, _| {
+            s.app.handle(
+                Event::Media {
+                    url: hosted.into(),
+                    bytes: None,
+                },
+                &s.ctx,
+            );
+            s.dirty = true;
+        });
+        rt.frame(1. / 60.);
+        assert!(media().is_empty());
+        let click_label = |rt: &mut Runtime<State>, label: &str| {
+            let [x, y, w, h] = rt
+                .elements()
+                .iter()
+                .find(|e| e.label.as_deref() == Some(label))
+                .unwrap()
+                .rect;
+            rt.pointer_down(x + w / 2., y + h / 2.);
+            rt.pointer_up(x + w / 2., y + h / 2.);
+            rt.frame(1. / 60.);
+        };
+        click_label(&mut rt, "Retry image");
+        assert_eq!(media(), [hosted]);
+        rt.update(|s, _| {
+            s.app.handle(
+                Event::Media {
+                    url: hosted.into(),
+                    bytes: Some(include_bytes!("../packaging/linux/wren-256.png").to_vec()),
+                },
+                &s.ctx,
+            );
+            s.ctx.images.borrow().back().unwrap().1.wait().unwrap();
+            s.dirty = true;
+        });
+        rt.frame(1. / 60.);
+        click_label(&mut rt, "Photo");
+        assert!(matches!(
+            rt.state.app.overlay,
+            Some(Overlay::ImagePreview(_))
+        ));
+        click(&mut rt, "close-dialog");
+        assert!(media().is_empty());
+        rt.update(|_, tx| tx.scroll_to_instant("history", 0., 0.));
+        rt.frame(1. / 60.);
+        rt.frame(1. / 60.);
+        assert_eq!(media(), [earlier]);
+        rt.update(|_, tx| tx.scroll_to_bottom_instant("history"));
+        rt.frame(1. / 60.);
+        rt.frame(1. / 60.);
+        assert!(media().is_empty());
+    }
+
+    #[test]
+    fn attachment_cards_stay_with_the_text_and_fit_narrow_windows() {
+        let mut rt = demo();
+        rt.update(|s, _| {
+            let id = s.app.open.clone().unwrap();
+            s.app.conversations.get_mut(&id).unwrap().messages = vec![Message {
+                id: "files".into(),
+                body: crate::html::RichText::plain("Release files"),
+                attachments: [
+                    "Release.zip",
+                    "Very long filename that should truncate before the external link icon.pdf",
+                    "Notes",
+                ]
+                .into_iter()
+                .map(|name| Attachment {
+                    id: name.into(),
+                    kind: AttachmentKind::File,
+                    name: Some(name.into()),
+                    content_type: None,
+                    url: (name != "Notes").then(|| "https://example.com/file".into()),
+                })
+                .collect(),
+                ..Default::default()
+            }];
+            s.dirty = true;
+        });
+        for w in [1200., 380.] {
+            rt.set_viewport((w, 750.), 1.);
+            rt.settle_all();
+            rt.frame(1. / 60.);
+            let [x, _, width, _] = rt.presented("files/attachment-0").unwrap().0;
+            let body_x = rt
+                .elements()
+                .iter()
+                .find(|e| e.text.as_deref() == Some("Release files"))
+                .unwrap()
+                .rect[0];
+            assert!((x - body_x).abs() < 1. && width <= 344. && x + width <= w);
+            let elements = rt.elements();
+            for label in ["ZIP archive", "PDF document", "File · Link unavailable"] {
+                assert!(elements.iter().any(|e| e.text.as_deref() == Some(label)));
+            }
+            let can_open = |label| {
+                elements
+                    .iter()
+                    .any(|e| e.label.as_deref() == Some(label) && e.role == "button")
+            };
+            assert!(can_open("Open Release.zip"));
+            assert!(!can_open("Open Notes"));
+        }
+    }
+
     #[test]
     fn unread_divider_reveals_the_first_new_virtual_row() {
         let mut rt = demo();

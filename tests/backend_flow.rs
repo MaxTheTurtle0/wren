@@ -379,13 +379,14 @@ async fn sign_in_sync_send_restore_and_sign_out() {
 
     // Reopening an evicted image uses the account's encoded cache, with no
     // second Graph download. This remains available after RAM eviction.
+    let image_path = format!("/v1.0/chats/{CHAT}/messages/1/hostedContents/image/$value");
     Mock::given(method("GET"))
-        .and(path("/v1.0/hosted-image"))
+        .and(path(image_path.clone()))
         .respond_with(ResponseTemplate::new(200).set_body_bytes(b"image fixture".to_vec()))
         .expect(1)
         .mount(&server)
         .await;
-    let media_url = format!("{}/v1.0/hosted-image", server.uri());
+    let media_url = format!("{}{image_path}", server.uri());
     for _ in 0..2 {
         backend.send(Command::Media(media_url.clone()));
         let bytes = wait_for(&backend, 5, |e| match e {
@@ -394,6 +395,21 @@ async fn sign_in_sync_send_restore_and_sign_out() {
         });
         assert_eq!(bytes, Some(b"image fixture".to_vec()));
     }
+
+    // A same-origin URL alone must not trigger an automatic Graph request.
+    Mock::given(method("GET"))
+        .and(path("/v1.0/hosted-image"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let unrelated = format!("{}/v1.0/hosted-image", server.uri());
+    backend.send(Command::Media(unrelated.clone()));
+    let rejected = wait_for(&backend, 5, |e| match e {
+        Event::Media { url, bytes } if url == unrelated => Some(bytes),
+        _ => None,
+    });
+    assert!(rejected.is_none());
 
     // Sign out: the token and the cache are gone.
     backend.send(Command::SignOut);

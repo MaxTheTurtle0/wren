@@ -685,13 +685,12 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
     if m.deleted {
         content = content.child(label_text("Message deleted", 13., 400., t.muted));
     } else {
-        content = content.child(rich(s, t, m));
-        for file in &m.attachments {
-            if let Some(url) = &file.url {
-                content = content.child(t.button(
-                    file.name.as_deref().unwrap_or("Open attachment"),
-                    Action::OpenUrl(url.clone()),
-                ));
+        if !m.body.is_empty() {
+            content = content.child(rich(s, t, m));
+        }
+        for (index, file) in m.attachments.iter().enumerate() {
+            if let Some(card) = attachments::file_card(t, file, m.delivery) {
+                content = content.child(card.key(format!("attachment-{index}")));
             }
         }
         let mut reactions = row().gap(6.).center_y();
@@ -849,19 +848,14 @@ fn rich(s: &State, t: Theme, m: &Message) -> El {
             body = body.child(el().h(21. * f32::from(before - 1) - 1.));
         }
         let spans = match b {
-            Block::Image { src, .. } => {
-                let image = match s.app.media.get(src) {
-                    Some(crate::app::Image::Ready(uri)) => s.ctx.image(uri).map(|img| {
-                        let uri = uri.clone();
-                        img.w_full().h(180.).on_press(move |s: &mut State| {
-                            s.action(Action::PreviewImage(uri.clone()))
-                        })
-                    }),
-                    _ => None,
-                };
-                body = body.child(
-                    image.unwrap_or_else(|| t.button("Load image", Action::LoadMedia(src.clone()))),
-                );
+            Block::Image {
+                src,
+                alt,
+                width,
+                height,
+            } => {
+                let image = attachments::inline_image(s, t, src, alt.as_deref(), *width, *height);
+                body = body.child(col().w_full().py(4.).child(image));
                 continue;
             }
             Block::Code(code) => {
@@ -979,6 +973,8 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
             box_ui = box_ui.child(
                 row()
                     .center_y()
+                    .gap(8.)
+                    .child(glyph(&FILE_TEXT, 17., t.accent))
                     .child(
                         line(
                             f.file_name().unwrap_or_default().to_string_lossy(),

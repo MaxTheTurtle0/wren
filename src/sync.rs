@@ -25,6 +25,8 @@ pub enum Resource {
     Profile,
     Chats,
     Messages(ConversationId),
+    /// Inline media has its own persistent cache and download limit.
+    Media(String),
     Teams,
     Channels(String),
     ChannelMembers {
@@ -68,7 +70,7 @@ impl Resource {
         match self {
             Self::Profile => Duration::from_secs(6 * 60 * 60),
             Self::Chats => Duration::from_secs(15),
-            Self::Messages(_) => Duration::from_secs(10),
+            Self::Messages(_) | Self::Media(_) => Duration::from_secs(10),
             Self::Teams => Duration::from_secs(30 * 60),
             Self::Channels(_) => Duration::from_secs(30 * 60),
             Self::Calendar => Duration::from_secs(5 * 60),

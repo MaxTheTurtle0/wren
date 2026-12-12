@@ -119,6 +119,7 @@ pub(super) async fn run(
     let (internal_tx, mut internal_rx) = mpsc::unbounded_channel();
     let http = reqwest::Client::builder()
         .user_agent(concat!("Wren/", env!("CARGO_PKG_VERSION")))
+        .redirect(crate::graph::redirect_policy())
         .gzip(true)
         .connect_timeout(Duration::from_secs(15))
         .pool_idle_timeout(Duration::from_secs(90))
@@ -1212,12 +1213,17 @@ impl Worker {
 
     fn media(&mut self, url: String) {
         let Some(account) = &self.account else { return };
-        if !account.graph.is_graph_url(&url) {
+        if !account.graph.is_hosted_image(&url) {
             // Images hosted elsewhere are not fetched with credentials, and
             // not fetched at all: they could track who read the message.
             self.out.send(Event::Media { url, bytes: None });
             return;
         }
+        let resource = Resource::Media(url.clone());
+        let can_download = self
+            .freshness
+            .claim(resource.clone(), Trigger::Opened, Instant::now());
+        let internal = self.internal.clone();
         let graph = Arc::clone(&account.graph);
         let store = Arc::clone(&account.store);
         let out = self.out.clone();
@@ -1243,6 +1249,10 @@ impl Worker {
                 });
                 return;
             }
+            if !can_download {
+                out.send(Event::Media { url, bytes: None });
+                return;
+            }
             let Ok(_permit) = downloads.acquire().await else {
                 return;
             };
@@ -1261,6 +1271,9 @@ impl Worker {
                         .save_media(&key, &encoded);
                 })
                 .await;
+            }
+            if bytes.is_none() {
+                let _ = internal.send(Internal::FetchFailed(resource));
             }
             out.send(Event::Media { url, bytes });
         });
@@ -1309,6 +1322,7 @@ fn describe(resource: &Resource) -> &'static str {
         Resource::Profile => "Loading your profile",
         Resource::Chats => "Loading chats",
         Resource::Messages(_) => "Loading messages",
+        Resource::Media(_) => "Loading image",
         Resource::Teams => "Loading teams",
         Resource::Channels(_) => "Loading channels",
         Resource::ChannelMembers { .. } => "Loading channel members",
@@ -1591,7 +1605,8 @@ async fn fetch_resource(
                 cached: false,
             });
         }
-        Resource::Presence => {}
+        // These use dedicated commands, including disk cache lookup for images.
+        Resource::Media(_) | Resource::Presence => {}
         Resource::MyPresence => {
             let presence = graph.my_presence().await?;
             out.send(Event::MyPresence(presence));

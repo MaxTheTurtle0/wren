@@ -56,7 +56,9 @@
   carries no presence data.
 - **Several accounts** each have their own cache folder and refresh token.
   Signing out of one removes only its data.
-- **Images in messages** are only fetched from Graph's own hosted content.
+- **Images in messages** load automatically when they come into view.
+  Wren checks the local cache first and downloads only Teams hosted content
+  from Microsoft Graph. Image requests do not follow redirects.
   Images hosted elsewhere are not loaded, so senders can't track when you
   read a message.
 - **Links in calendar invitations** are only offered as "Join" when they

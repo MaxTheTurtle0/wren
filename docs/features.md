@@ -1,6 +1,6 @@
 # Feature support
 
-Wren 0.3.10 uses Rune throughout. The Graph capabilities below carry forward
+Wren 0.3.11 uses Rune throughout. The Graph capabilities below carry forward
 from 0.2. Earlier live acceptance results describe the build tested at the
 time. The Rune client supports Dark, Light and System. It uses fitted image
 previews and a standalone performance probe. The previous named palettes,
@@ -30,8 +30,8 @@ previews and a standalone performance probe. The previous named palettes,
 | Send confirmation | Works | A check means Microsoft accepted your message. Pending sends show “Sending…” and failed sends offer Retry. |
 | Other participants’ read receipts | Not possible | Microsoft Graph only exposes your own read position. |
 | Rich text: bold, italic, underline, strike, code, quotes, lists, links, mentions, emoji | Works | Native rendering of Teams HTML |
-| Inline images (hosted content) | Works | Lazy, Graph-hosted only; other hosts are never fetched (privacy). Downloads have a bounded local cache. Select Load image for a scaled preview |
-| File attachments: view | Works | Shown as file chips that open in the browser |
+| Inline images (hosted content) | Works | Teams images load automatically when visible, using a bounded local cache. Click for a larger preview or select Retry after a failed download. Wren blocks images from other hosts. |
+| File attachments: view | Works | Compact cards show the filename and file type. Select a linked card to open it in your browser. |
 | File attachments: send | Works | Attach button, up to 1 GiB per file. Uploaded to your OneDrive folder `Microsoft Teams Chat Files` (resumable upload above 4 MiB), shared read-only with the chat's members (an organisation-wide view link in channels), and sent as a `reference` attachment. Files.ReadWrite, requested on first use |
 | Paste images into the composer | Works | Select Preview image to see the attachment before sending. Inline PNG hosted-content sends, just under 3 MiB combined per message; no Files.ReadWrite needed |
 | @mentions in the composer | Works | Type `@` for up to five people from this chat or channel. Violet highlights mark mentions in drafts and messages. Chats use their participant list. Channels use `allMembers` with optional administrator approval, including for shared channels. Click a name or use ↑ and ↓ followed by Tab or Enter. Escape dismisses the menu. Sent as `<at>` tags with a `mentions` array, so people are notified as in Teams |

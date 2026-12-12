@@ -32,6 +32,56 @@ use crate::auth::token::{TokenError, transport_reason};
 
 pub const GRAPH_BASE: &str = "https://graph.microsoft.com/v1.0";
 
+/// Message HTML is untrusted. Only automatic downloads of Teams hosted
+/// content are allowed, even if another URL also points at Graph.
+pub(crate) fn is_hosted_image(src: &str) -> bool {
+    hosted_image_at(GRAPH_BASE, src)
+}
+
+fn hosted_image_at(base: &str, src: &str) -> bool {
+    let Some(path) = src.strip_prefix(base).and_then(|s| s.strip_prefix('/')) else {
+        return false;
+    };
+    // Only canonical paths. This also rejects query strings, fragments and
+    // dot segments that the URL parser would normalize away.
+    if path.contains(['?', '#']) || !reqwest::Url::parse(src).is_ok_and(|url| url.as_str() == src) {
+        return false;
+    }
+    let Some((message, tail)) = path.rsplit_once("/hostedContents/") else {
+        return false;
+    };
+    if !tail
+        .strip_suffix("/$value")
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+    {
+        return false;
+    }
+    let parts: Vec<_> = message.split('/').collect();
+    !parts.contains(&"")
+        && matches!(
+            parts.as_slice(),
+            ["chats", _, "messages", _]
+                | ["teams", _, "channels", _, "messages", _]
+                | ["teams", _, "channels", _, "messages", _, "replies", _]
+        )
+}
+
+/// Keep the usual policy for sign-in and links, but never let a hosted
+/// image redirect the client's automatic request to a tracking server.
+pub(crate) fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt
+            .previous()
+            .first()
+            .is_some_and(|url| url.path().contains("/hostedContents/"))
+        {
+            attempt.stop()
+        } else {
+            reqwest::redirect::Policy::default().redirect(attempt)
+        }
+    })
+}
+
 const MAX_ATTEMPTS: u32 = 4;
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(120);
 
@@ -117,6 +167,10 @@ impl Graph {
 
     pub fn is_graph_url(&self, url: &str) -> bool {
         origin_of(url).as_deref() == Some(self.origin.as_str())
+    }
+
+    pub(crate) fn is_hosted_image(&self, url: &str) -> bool {
+        self.is_graph_url(url) && hosted_image_at(&self.base, url)
     }
 
     async fn wait_if_paused(&self) {
@@ -421,6 +475,35 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     #[test]
+    fn only_teams_hosted_image_resources_can_load_automatically() {
+        let valid = "chats/19:chat@thread.v2/messages/123/hostedContents/abc%3D/$value";
+        for path in [
+            valid,
+            "teams/t/channels/c/messages/1/hostedContents/x/$value",
+            "teams/t/channels/c/messages/1/replies/2/hostedContents/x/$value",
+        ] {
+            assert!(is_hosted_image(&format!("{}/{path}", GRAPH_BASE)));
+        }
+        for path in [
+            "me/photo/$value",
+            "chats/c/messages/m/hostedContents/../$value",
+            "chats/c/messages/m/hostedContents/%2e%2e/$value",
+            "chats/c/messages/m/hostedContents/?x=/$value",
+            "chats/c/messages/m/hostedContents//$value",
+        ] {
+            assert!(!is_hosted_image(&format!("{}/{path}", GRAPH_BASE)));
+        }
+        for origin in [
+            "https://graph.microsoft.com.evil.example",
+            "https://external.example",
+            "http://graph.microsoft.com",
+            "https://graph.microsoft.com@external.example",
+        ] {
+            assert!(!is_hosted_image(&format!("{origin}/v1.0/{valid}")));
+        }
+    }
+
+    #[test]
     fn origins_and_segments() {
         assert_eq!(
             origin_of("https://graph.microsoft.com/v1.0/me").as_deref(),
@@ -429,6 +512,39 @@ mod tests {
         assert_eq!(origin_of("https://evil@graph.microsoft.com/x"), None);
         assert_eq!(segment("19:abc@thread.v2"), "19:abc@thread.v2");
         assert_eq!(segment("a/b?c#d"), "a%2Fb%3Fc%23d");
+    }
+
+    #[tokio::test]
+    async fn hosted_image_redirects_never_reach_the_destination() {
+        let server = MockServer::start().await;
+        let outside = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&outside)
+            .await;
+        let image = "/v1.0/chats/c/messages/m/hostedContents/i/$value";
+        Mock::given(method("GET"))
+            .and(path(image))
+            .respond_with(ResponseTemplate::new(302).insert_header("location", outside.uri()))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let client = reqwest::Client::builder()
+            .redirect(redirect_policy())
+            .build()
+            .unwrap();
+        let graph = Graph::with_base(
+            client,
+            testing::session("at", &server.uri()).await,
+            &server.uri(),
+        );
+        assert!(
+            graph
+                .get_bytes(&format!("{}{image}", server.uri()), 1024)
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

@@ -1880,17 +1880,16 @@ impl App {
             Action::LoadMedia(url) => {
                 let missing = match self.media.get(&url) {
                     Some(Image::Ready(uri)) => !crate::images::contains(ctx, uri),
-                    None => true,
-                    _ => false,
+                    Some(Image::Loading) => false,
+                    Some(Image::Missing) | None => true,
                 };
-                if missing {
-                    let demo = self.demo;
+                if missing
+                    && !self.demo
+                    && self.is_signed_in_here()
+                    && crate::graph::is_hosted_image(&url)
+                {
                     self.media.insert(url.clone(), Image::Loading);
-                    if demo {
-                        self.media.insert(url, Image::Missing);
-                    } else {
-                        self.backend.send(Command::Media(url));
-                    }
+                    self.backend.send(Command::Media(url));
                 }
             }
             Action::SignIn => self.backend.send(Command::SignIn {

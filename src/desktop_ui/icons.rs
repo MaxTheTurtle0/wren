@@ -58,3 +58,7 @@ pub static EXTERNAL_LINK: Icon = Icon::svg(
     "external-link",
     include_str!("../../assets/icons/external-link.svg"),
 );
+pub static FILE_TEXT: Icon = Icon::svg(
+    "file-text",
+    include_str!("../../assets/icons/file-text.svg"),
+);
