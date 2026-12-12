@@ -108,7 +108,7 @@ pub struct State {
     fields: Fields,
     thumbnails: std::collections::HashMap<String, rune::Image>,
     page: Page,
-    selected: Option<String>,
+    action_message: Option<String>,
     confirm: Option<String>,
     pub handle: Option<rune::AppHandle<State>>,
     dirty: bool,
@@ -133,7 +133,7 @@ impl State {
             fields: Fields::default(),
             thumbnails: Default::default(),
             page: Page::default(),
-            selected: None,
+            action_message: None,
             confirm: None,
             handle: None,
             dirty: true,
@@ -213,7 +213,7 @@ impl State {
                 .unwrap_or(""),
         );
         self.fields.filter = TextEdit::new(&a.chat_filter);
-        self.selected = None;
+        self.action_message = None;
         self.confirm = None;
         self.index();
     }
@@ -281,7 +281,7 @@ impl State {
         if reset || before != (self.app.active, self.app.open.clone(), self.app.demo) {
             self.restore();
         }
-        self.selected = None;
+        self.action_message = None;
         self.confirm = None;
         self.dirty = true;
     }
@@ -523,7 +523,9 @@ fn key(s: &mut State, e: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Escape => {
             if s.app.overlay.is_some() {
                 s.action(Action::CloseOverlay)
-            } else if s.selected.take().is_none() {
+            } else if s.action_message.take().is_some() {
+                s.confirm = None;
+            } else {
                 s.action(Action::CancelCompose)
             }
         }
@@ -1580,6 +1582,158 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn message_actions_float_in_one_row_and_follow_the_pointer() {
+        for width in [1200., 380.] {
+            let mut rt = demo();
+            rt.set_viewport((width, 740.), 1.);
+            rt.update(|s, _| {
+                let id = s.app.open.clone().unwrap();
+                s.app.conversations.get_mut(&id).unwrap().messages = ["first", "mine", "other"]
+                    .into_iter()
+                    .map(|name| Message {
+                        id: name.into(),
+                        author_id: Some(if name == "mine" { "u-me" } else { "u-ada" }.into()),
+                        body: crate::html::RichText::plain(name),
+                        ..Default::default()
+                    })
+                    .collect();
+                s.dirty = true;
+            });
+            rt.settle_all();
+            rt.frame(1. / 60.);
+            let rows = |rt: &Runtime<State>| {
+                ["first", "mine", "other"].map(|k| rt.presented(k).unwrap().0)
+            };
+            let before = rows(&rt);
+            assert!(rt.find("message-actions").is_none());
+            let over = |rt: &mut Runtime<State>, key| {
+                let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
+                rt.pointer_move(x, y);
+                rt.frame(1. / 60.);
+                rt.frame(1. / 60.);
+            };
+            over(&mut rt, "mine");
+            let [x, y, w, h] = rt.presented("mine/message-actions").unwrap().0;
+            assert!(x >= before[1][0] && x + w <= width);
+            assert_eq!(before, rows(&rt));
+            for name in QUICK_REACTIONS
+                .into_iter()
+                .chain(["Reply", "Copy text", "Edit", "Delete"])
+            {
+                let (_, cy) = rt.find(name).unwrap_or_else(|| panic!("missing {name}"));
+                assert!((cy - y - h / 2.).abs() < 1.);
+                over(&mut rt, name);
+                assert_eq!(rt.state.action_message.as_deref(), Some("mine"), "{name}");
+            }
+            // Moving across padding and separators must not activate the previous row.
+            for dx in (2..w as i32 - 2).step_by(4) {
+                rt.pointer_move(x + dx as f32, y + h / 2.);
+                rt.frame(1. / 60.);
+                assert_eq!(rt.state.action_message.as_deref(), Some("mine"), "at {dx}");
+            }
+            click(&mut rt, "Delete");
+            assert!(rt.find("Delete?").is_some());
+            over(&mut rt, "other");
+            assert!(rt.find("other/message-actions").is_some());
+            assert!(rt.find("Edit").is_none() && rt.find("Delete?").is_none());
+            assert!(rt.state.confirm.is_none());
+            over(&mut rt, "composer");
+            assert!(rt.find("message-actions").is_none());
+            let clipboard = rune::clipboard::memory();
+            rt.use_clipboard(&clipboard);
+            over(&mut rt, "other");
+            click(&mut rt, "Copy text");
+            rt.frame(1. / 60.);
+            assert_eq!(
+                clipboard.text().as_deref().map(String::as_str),
+                Some("other")
+            );
+            over(&mut rt, "composer");
+            over(&mut rt, "other");
+            over(&mut rt, "Reply");
+            click(&mut rt, "Reply");
+            let chat = rt.state.app.open.as_ref().unwrap();
+            assert_eq!(rt.state.app.drafts[chat].reply_to.as_deref(), Some("other"));
+        }
+    }
+
+    #[test]
+    fn actions_stay_accessible_when_a_long_message_starts_above_the_viewport() {
+        let mut rt = demo();
+        rt.update(|s, _| {
+            let id = s.app.open.clone().unwrap();
+            s.app.conversations.get_mut(&id).unwrap().messages = vec![Message {
+                id: "long".into(),
+                body: crate::html::RichText::plain(&"long text\n".repeat(90)),
+                ..Default::default()
+            }];
+            s.dirty = true;
+        });
+        rt.frame(1. / 60.);
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        let [x, y, w, h] = rt.presented("history").unwrap().0;
+        assert!(rt.presented("long").unwrap().0[1] < y);
+        rt.pointer_move(x + 80., y + h / 2.);
+        for _ in 0..3 {
+            rt.frame(1. / 60.);
+        }
+        let [left, top, width, height] = rt.presented("message-actions").unwrap().0;
+        assert!(
+            top >= y && top + height <= y + h && left >= x && left + width <= x + w,
+            "{left} {top} {width} {height}"
+        );
+        click(&mut rt, "👍");
+        assert!(
+            !rt.state.app.conversations[rt.state.app.open.as_ref().unwrap()].messages[0]
+                .reactions
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn keyboard_actions_on_a_channel_reply_target_the_thread() {
+        let mut rt = demo();
+        let id = ConversationId::Channel {
+            team: "t-eng".into(),
+            channel: "19:eng-desktop@thread.tacv2".into(),
+        };
+        rt.update(|s, _| {
+            s.action(Action::OpenConversation(id.clone()));
+            let thread = s.app.conversations.get_mut(&id).unwrap();
+            thread.messages = vec![Message {
+                id: "post".into(),
+                body: crate::html::RichText::plain("Post"),
+                replies: vec![Message {
+                    id: "child".into(),
+                    reply_to: Some("post".into()),
+                    author_id: Some("u-me".into()),
+                    body: crate::html::RichText::plain("Answer"),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }];
+            thread.expanded.insert("post".into());
+        });
+        rt.frame(1. / 60.);
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        rt.update(|_, tx| tx.focus("child", true));
+        rt.frame(1. / 60.);
+        rt.frame(1. / 60.);
+        assert!(rt.find("child/message-actions").is_some());
+        assert!(rt.find("Edit").is_none() && rt.find("Delete").is_none());
+        rt.key(KeyEvent {
+            key: Key::Tab,
+            mods: Default::default(),
+        });
+        rt.frame(1. / 60.);
+        assert!(rt.find("child/message-actions").is_some());
+        click(&mut rt, "Reply");
+        assert_eq!(rt.state.app.drafts[&id].reply_to.as_deref(), Some("post"));
     }
 
     #[test]

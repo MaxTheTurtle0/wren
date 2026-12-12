@@ -41,7 +41,6 @@ pub static CHEVRON_RIGHT: Icon = Icon::svg(
     include_str!("../../assets/icons/chevron-right.svg"),
 );
 pub static HASH: Icon = Icon::svg("hash", include_str!("../../assets/icons/hash.svg"));
-pub static ELLIPSIS: Icon = Icon::svg("ellipsis", include_str!("../../assets/icons/ellipsis.svg"));
 pub static PENCIL: Icon = Icon::svg("pencil", include_str!("../../assets/icons/pencil.svg"));
 pub static TRASH_2: Icon = Icon::svg("trash-2", include_str!("../../assets/icons/trash-2.svg"));
 pub static COPY: Icon = Icon::svg("copy", include_str!("../../assets/icons/copy.svg"));

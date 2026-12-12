@@ -659,6 +659,11 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
     if m.system {
         return label_text(m.body.to_plain(), 12., 400., t.muted).padding(12.);
     }
+    let expanded = id.is_channel()
+        && !reply
+        && !m.deleted
+        && a.conversation(id)
+            .is_some_and(|c| c.expanded.contains(&mid));
     let sent = mine && !m.deleted && m.delivery == Delivery::Sent;
     let check = || glyph(&CHECK, 14., t.muted).key("sent-check").label("Sent");
     let mut content = col().w(0.).grow(1.).gap(4.);
@@ -727,67 +732,7 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
             Delivery::Sending => content = content.child(line("Sending…", 12., 400., t.muted)),
             _ => {}
         }
-        if s.selected.as_ref() == Some(&mid) {
-            let mut menu = row()
-                .center_y()
-                .gap(2.)
-                .child(
-                    t.tool(
-                        &REPLY,
-                        "Reply",
-                        Action::StartReply(
-                            m.reply_to
-                                .clone()
-                                .filter(|_| id.is_channel())
-                                .unwrap_or(mid.clone()),
-                        ),
-                    ),
-                )
-                .child(t.tool(&COPY, "Copy text", Action::CopyText(m.body.to_plain())));
-            if mine && !id.is_channel() {
-                menu = menu.child(t.tool(&PENCIL, "Edit", Action::StartEdit(mid.clone())));
-                if s.confirm.as_ref() == Some(&mid) {
-                    menu = menu.child(t.button(
-                        "Delete?",
-                        Action::Delete {
-                            conversation: id.clone(),
-                            message: mid.clone(),
-                        },
-                    ));
-                } else {
-                    let delete = mid.clone();
-                    menu = menu.child(
-                        t.control("Delete")
-                            .w(30.)
-                            .child(glyph(&TRASH_2, 15., t.muted))
-                            .on_press(move |s: &mut State| s.confirm = Some(delete.clone())),
-                    );
-                }
-            }
-            content =
-                content
-                    .child(menu)
-                    .child(row().gap(3.).children(QUICK_REACTIONS.iter().map(|emoji| {
-                        let on = !m.reactions.iter().any(|r| {
-                            reaction_emoji(&r.emoji) == *emoji
-                                && r.users.iter().any(|id| id == a.me())
-                        });
-                        t.button(
-                            *emoji,
-                            Action::React {
-                                conversation: id.clone(),
-                                message: mid.clone(),
-                                emoji: emoji.to_string(),
-                                on,
-                            },
-                        )
-                        .px(6.)
-                    })));
-        }
         if id.is_channel() && !reply {
-            let expanded = a
-                .conversation(id)
-                .is_some_and(|c| c.expanded.contains(&mid));
             content = content.child(row().child(t.button(
                 if expanded {
                     "Hide replies".into()
@@ -798,15 +743,9 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
                 },
                 Action::ToggleThread(mid.clone()),
             )));
-            if expanded {
-                for reply in &m.replies {
-                    content =
-                        content.child(message(s, t, reply, false, true).key(reply.id.clone()));
-                }
-            }
         }
     }
-    row()
+    let mut tile = row()
         .w_full()
         .gap(12.)
         .px(if reply { 4. } else { 24. })
@@ -821,17 +760,149 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
         } else {
             t.avatar(s, &m.author, m.author_id.as_deref(), 36.)
         })
-        .child(content)
-        .children((!m.deleted).then(|| {
-            t.control("Message actions")
-                .size(26., 22.)
-                .child(glyph(&ELLIPSIS, 16., t.muted))
-                .on_press(move |s: &mut State| {
-                    s.confirm = None;
-                    s.selected = (s.selected.as_ref() != Some(&mid)).then(|| mid.clone());
-                })
-        }))
+        .child(content);
+    if !m.deleted {
+        let focus_id = mid.clone();
+        let hover_id = mid;
+        tile = tile
+            .focusable(true)
+            .keyboard_focus_only()
+            .on_hover_change(move |s: &mut State, over, _| s.show_actions(&hover_id, over))
+            .on_focus_within_change(move |s: &mut State, focused, _| {
+                s.show_actions(&focus_id, focused)
+            });
+        if s.action_message.as_ref() == Some(&m.id) {
+            // Anchor on the right so Rune clamps the toolbar vertically inside
+            // the scroll viewport even when a long message begins offscreen.
+            tile = tile
+                .child(el().key("action-anchor").size(1., 1.).pin(
+                    None,
+                    Some(if grouped { -32. } else { -28. }),
+                    Some(12.),
+                    None,
+                ))
+                .child(message_actions(s, t, m));
+        }
+    }
+    // A reply owns its own hover target, outside its parent's hit area.
+    if expanded {
+        return col().w_full().child(tile).child(
+            col().w_full().pl(72.).pr(24.).gap(4.).children(
+                m.replies
+                    .iter()
+                    .map(|reply| message(s, t, reply, false, true).key(reply.id.clone())),
+            ),
+        );
+    }
+    tile
 }
+
+impl State {
+    fn show_actions(&mut self, id: &str, show: bool) {
+        if self.app.overlay.is_some() {
+            return;
+        }
+        let current = self.action_message.as_deref() == Some(id);
+        if current != show {
+            self.action_message = show.then(|| id.to_owned());
+            self.confirm = None;
+        }
+    }
+}
+
+fn message_actions(s: &State, t: Theme, m: &Message) -> El {
+    let a = &s.app;
+    let id = a.open.as_ref().unwrap();
+    let copy_id = m.id.clone();
+    let reply_id = m
+        .reply_to
+        .as_ref()
+        .filter(|_| id.is_channel())
+        .unwrap_or(&m.id);
+    let mut bar = row()
+        .key("message-actions")
+        .role("toolbar")
+        .hit()
+        .label("Message actions")
+        .anchored("action-anchor", rune::Side::Left, rune::Align::Start, 0.)
+        .anchored_in("history")
+        .anchored_margin(4.)
+        .instant_changes()
+        .center_y()
+        .padding(3.)
+        .gap(1.)
+        .radius(11.)
+        .fill(t.field)
+        .border(1., t.line)
+        .shadow(4., 12., Color::BLACK.alpha(0.20))
+        .children(QUICK_REACTIONS.into_iter().map(|emoji| {
+            let mine = m.reactions.iter().any(|r| {
+                reaction_emoji(&r.emoji) == emoji && r.users.iter().any(|id| id == a.me())
+            });
+            let reaction = Action::React {
+                conversation: id.clone(),
+                message: m.id.clone(),
+                emoji: emoji.into(),
+                on: !mine,
+            };
+            t.control(emoji)
+                .key(emoji)
+                .size(30., 30.)
+                .a11y_selected(mine)
+                .fill(if mine { t.accent.alpha(0.15) } else { t.field })
+                .hover_fill(t.active)
+                .child(label_text(emoji, 17., 400., t.fg))
+                .on_press(move |s: &mut State| s.action(reaction.clone()))
+        }))
+        .child(row().w(9.).center().child(el().w(1.).h(18.).fill(t.line)))
+        .child(
+            t.tool(&REPLY, "Reply", Action::StartReply(reply_id.clone()))
+                .key("Reply")
+                .size(30., 30.),
+        )
+        .child(
+            t.control("Copy text")
+                .key("Copy text")
+                .size(30., 30.)
+                .child(glyph(&COPY, 17., t.muted))
+                .on_press(move |s: &mut State| {
+                    // Flatten rich text only on click, never on hover or scroll.
+                    if let Some(id) = &s.app.open
+                        && let Some(message) = s.app.conversation(id).and_then(|c| c.find(&copy_id))
+                    {
+                        s.action(Action::CopyText(message.body.to_plain()));
+                    }
+                }),
+        );
+    if m.is_from(a.me()) && !id.is_channel() {
+        let mid = m.id.clone();
+        bar = bar.child(
+            t.tool(&PENCIL, "Edit", Action::StartEdit(mid.clone()))
+                .key("Edit")
+                .size(30., 30.),
+        );
+        bar = bar.child(if s.confirm.as_ref() == Some(&mid) {
+            t.button(
+                "Delete?",
+                Action::Delete {
+                    conversation: id.clone(),
+                    message: mid,
+                },
+            )
+            .key("Delete?")
+            .h(30.)
+            .px(6.)
+        } else {
+            t.control("Delete")
+                .key("Delete")
+                .size(30., 30.)
+                .child(glyph(&TRASH_2, 16., t.muted))
+                .on_press(move |s: &mut State| s.confirm = Some(mid.clone()))
+        });
+    }
+    bar
+}
+
 fn rich(s: &State, t: Theme, m: &Message) -> El {
     use crate::html::Block;
     // Keep prose readable on wide windows. A soft wrap and a hard break
