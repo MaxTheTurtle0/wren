@@ -698,7 +698,7 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
                 content = content.child(card.key(format!("attachment-{index}")));
             }
         }
-        let mut reactions = row().gap(6.).center_y();
+        let mut reactions = row().w_full().flex_wrap().gap(6.).center_y();
         for r in &m.reactions {
             let mine = r.users.iter().any(|id| id == a.me());
             reactions = reactions.child(
@@ -799,7 +799,7 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
 
 impl State {
     fn show_actions(&mut self, id: &str, show: bool) {
-        if self.app.overlay.is_some() {
+        if self.app.overlay.is_some() || self.reaction_picker.is_some() {
             return;
         }
         let current = self.action_message.as_deref() == Some(id);
@@ -836,24 +836,21 @@ fn message_actions(s: &State, t: Theme, m: &Message) -> El {
         .border(1., t.line)
         .shadow(4., 12., Color::BLACK.alpha(0.20))
         .children(QUICK_REACTIONS.into_iter().map(|emoji| {
-            let mine = m.reactions.iter().any(|r| {
-                reaction_emoji(&r.emoji) == emoji && r.users.iter().any(|id| id == a.me())
-            });
-            let reaction = Action::React {
-                conversation: id.clone(),
-                message: m.id.clone(),
-                emoji: emoji.into(),
-                on: !mine,
-            };
-            t.control(emoji)
-                .key(emoji)
-                .size(30., 30.)
-                .a11y_selected(mine)
-                .fill(if mine { t.accent.alpha(0.15) } else { t.field })
-                .hover_fill(t.active)
-                .child(label_text(emoji, 17., 400., t.fg))
-                .on_press(move |s: &mut State| s.action(reaction.clone()))
+            pickers::reaction_button(t, emoji, pickers::has_reaction(s, m, emoji)).size(28., 30.)
         }))
+        .child(
+            t.control("More reactions")
+                .key("more-reactions")
+                .help("More reactions")
+                .help_side(rune::Side::Top)
+                .size(30., 30.)
+                .child(glyph(&SMILE_PLUS, 19., t.accent))
+                .on_press(|s: &mut State, tx: &mut Tx| {
+                    s.confirm = None;
+                    s.reaction_picker = Some(pickers::ReactionPicker::new());
+                    tx.focus("reaction-search", false);
+                }),
+        )
         .child(row().w(9.).center().child(el().w(1.).h(18.).fill(t.line)))
         .child(
             t.tool(&REPLY, "Reply", Action::StartReply(reply_id.clone()))
@@ -876,11 +873,13 @@ fn message_actions(s: &State, t: Theme, m: &Message) -> El {
         );
     if m.is_from(a.me()) && !id.is_channel() {
         let mid = m.id.clone();
-        bar = bar.child(
-            t.tool(&PENCIL, "Edit", Action::StartEdit(mid.clone()))
-                .key("Edit")
-                .size(30., 30.),
-        );
+        if s.confirm.as_ref() != Some(&mid) {
+            bar = bar.child(
+                t.tool(&PENCIL, "Edit", Action::StartEdit(mid.clone()))
+                    .key("Edit")
+                    .size(30., 30.),
+            );
+        }
         bar = bar.child(if s.confirm.as_ref() == Some(&mid) {
             t.button(
                 "Delete?",

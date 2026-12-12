@@ -8840,7 +8840,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 MIT License (MIT)
 
 Used by:
-  wren 0.3.15 <https://github.com/MaxTheTurtle0/wren>
+  wren 0.3.16 <https://github.com/MaxTheTurtle0/wren>
 
 MIT License
 
@@ -9684,7 +9684,7 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  wren 0.3.15 <https://github.com/MaxTheTurtle0/wren>
+  wren 0.3.16 <https://github.com/MaxTheTurtle0/wren>
   wren-relay 0.1.0 <https://github.com/MaxTheTurtle0/wren>
 
 MIT License
@@ -10277,7 +10277,7 @@ DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
-  wren 0.3.15 <https://github.com/MaxTheTurtle0/wren>
+  wren 0.3.16 <https://github.com/MaxTheTurtle0/wren>
   accesskit 0.25.2 <https://github.com/AccessKit/accesskit>
     Author: The AccessKit contributors
     Source: registry+https://github.com/rust-lang/crates.io-index
@@ -10600,6 +10600,9 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 MIT License (MIT)
 
 Used by:
+  emojis 0.9.1 <https://github.com/rossmacarthur/emojis>
+    Author: Ross MacArthur <ross@macarthur.io>
+    Source: registry+https://github.com/rust-lang/crates.io-index
   raw-window-metal 1.1.0 <https://github.com/rust-windowing/raw-window-metal>
     Source: registry+https://github.com/rust-lang/crates.io-index
   siphasher 1.0.4 <https://github.com/jedisct1/rust-siphash>
@@ -10721,6 +10724,9 @@ SOFTWARE.
 MIT License (MIT)
 
 Used by:
+  phf 0.13.1 <https://github.com/rust-phf/rust-phf>
+    Author: Steven Fackler <sfackler@gmail.com>
+    Source: registry+https://github.com/rust-lang/crates.io-index
   phf 0.14.0 <https://github.com/rust-phf/rust-phf>
     Author: Steven Fackler <sfackler@gmail.com>
     Source: registry+https://github.com/rust-lang/crates.io-index
@@ -10728,6 +10734,9 @@ Used by:
     Author: Steven Fackler <sfackler@gmail.com>
     Source: registry+https://github.com/rust-lang/crates.io-index
   phf_macros 0.14.0 <https://github.com/rust-phf/rust-phf>
+    Author: Steven Fackler <sfackler@gmail.com>
+    Source: registry+https://github.com/rust-lang/crates.io-index
+  phf_shared 0.13.1 <https://github.com/rust-phf/rust-phf>
     Author: Steven Fackler <sfackler@gmail.com>
     Source: registry+https://github.com/rust-lang/crates.io-index
   phf_shared 0.14.0 <https://github.com/rust-phf/rust-phf>
@@ -12281,6 +12290,9 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 Unicode License v3 (Unicode-3.0)
 
 Used by:
+  emojis 0.9.1 <https://github.com/rossmacarthur/emojis>
+    Author: Ross MacArthur <ross@macarthur.io>
+    Source: registry+https://github.com/rust-lang/crates.io-index
   unicode-ident 1.0.26 <https://github.com/dtolnay/unicode-ident>
     Author: David Tolnay <dtolnay@gmail.com>
     Source: registry+https://github.com/rust-lang/crates.io-index

@@ -109,6 +109,7 @@ pub struct State {
     thumbnails: std::collections::HashMap<String, rune::Image>,
     page: Page,
     action_message: Option<String>,
+    reaction_picker: Option<pickers::ReactionPicker>,
     confirm: Option<String>,
     pub handle: Option<rune::AppHandle<State>>,
     dirty: bool,
@@ -134,6 +135,7 @@ impl State {
             thumbnails: Default::default(),
             page: Page::default(),
             action_message: None,
+            reaction_picker: None,
             confirm: None,
             handle: None,
             dirty: true,
@@ -213,6 +215,7 @@ impl State {
                 .unwrap_or(""),
         );
         self.fields.filter = TextEdit::new(&a.chat_filter);
+        self.reaction_picker = None;
         self.action_message = None;
         self.confirm = None;
         self.index();
@@ -281,6 +284,7 @@ impl State {
         if reset || before != (self.app.active, self.app.open.clone(), self.app.demo) {
             self.restore();
         }
+        self.reaction_picker = None;
         self.action_message = None;
         self.confirm = None;
         self.dirty = true;
@@ -429,12 +433,14 @@ fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
         s.index();
         s.sync_thumbnails();
     }
+    let reactions_changed = s.sync_reactions(dirty, tx);
     s.mentions.update(
         &s.fields.composer,
         &mut s.app,
         notified,
         tx.focus_within("composer"),
-    ) || dirty
+    ) || reactions_changed
+        || dirty
 }
 /// Window shortcuts take precedence over a focused field's editing commands.
 pub fn window_shortcut(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
@@ -761,7 +767,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         dialogs::signin(s, t)
     };
     let mut root = col().key("wren").w_full().h_full().fill(t.bg).child(main);
-    root = root.children(pickers::mentions(s, t, width));
+    root = root
+        .children(pickers::mentions(s, t, width))
+        .children(pickers::reactions(s, t));
     if let Some(overlay) = &a.overlay
         && (a.is_signed_in() || !matches!(overlay, Overlay::Settings))
     {
@@ -1619,10 +1627,13 @@ mod tests {
             let [x, y, w, h] = rt.presented("mine/message-actions").unwrap().0;
             assert!(x >= before[1][0] && x + w <= width);
             assert_eq!(before, rows(&rt));
-            for name in QUICK_REACTIONS
-                .into_iter()
-                .chain(["Reply", "Copy text", "Edit", "Delete"])
-            {
+            for name in QUICK_REACTIONS.into_iter().chain([
+                "more-reactions",
+                "Reply",
+                "Copy text",
+                "Edit",
+                "Delete",
+            ]) {
                 let (_, cy) = rt.find(name).unwrap_or_else(|| panic!("missing {name}"));
                 assert!((cy - y - h / 2.).abs() < 1.);
                 over(&mut rt, name);
@@ -1734,6 +1745,103 @@ mod tests {
         assert!(rt.find("child/message-actions").is_some());
         click(&mut rt, "Reply");
         assert_eq!(rt.state.app.drafts[&id].reply_to.as_deref(), Some("post"));
+    }
+
+    #[test]
+    fn more_reactions_search_and_toggle_stay_on_the_original_message() {
+        let mut rt = demo();
+        rt.set_viewport((380., 420.), 1.);
+        let chat = rt.state.app.open.clone().unwrap();
+        rt.update(|s, _| {
+            s.app.conversations.get_mut(&chat).unwrap().messages = ["one", "two"]
+                .into_iter()
+                .map(|name| Message {
+                    id: name.into(),
+                    author_id: Some(if name == "one" { "u-me" } else { "u-ada" }.into()),
+                    body: crate::html::RichText::plain(name),
+                    ..Default::default()
+                })
+                .collect();
+            s.dirty = true;
+        });
+        rt.frame(1. / 60.);
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        click(&mut rt, "composer");
+        rt.paste("unsent");
+        rt.frame(1. / 60.);
+        assert_eq!(rt.state.fields.composer.text, "unsent");
+        let open = |rt: &mut Runtime<State>| {
+            rt.settle_all();
+            rt.frame(1. / 60.);
+            let (x, y) = rt.find("one").unwrap();
+            rt.pointer_move(x, y);
+            rt.frame(1. / 60.);
+            rt.frame(1. / 60.);
+            click(rt, "more-reactions");
+            rt.frame(1. / 60.);
+            let [x, y, w, h] = rt.presented("reaction-picker").unwrap().0;
+            assert!(x >= 0. && y >= 0. && x + w <= 380. && y + h <= 420.);
+            assert!(
+                rt.elements()
+                    .iter()
+                    .filter(|e| e.role == "button" && e.path.contains("reaction-scroll"))
+                    .count()
+                    < 300
+            );
+            let (x, y) = rt.find("two").unwrap();
+            rt.pointer_move(x, y);
+            rt.frame(1. / 60.);
+            assert_eq!(rt.state.action_message.as_deref(), Some("one"));
+        };
+        open(&mut rt);
+        rt.paste(":rocket:");
+        rt.frame(1. / 60.);
+        rt.frame(1. / 60.);
+        assert!(rt.find("🎉").is_none());
+        click(&mut rt, "🚀");
+        assert!(rt.find("reaction-picker").is_none());
+        let messages = &rt.state.app.conversations[&chat].messages;
+        assert_eq!(messages[0].reactions[0].emoji, "🚀");
+        assert!(messages[1].reactions.is_empty());
+        open(&mut rt);
+        rt.paste("🚀");
+        rt.frame(1. / 60.);
+        rt.key(KeyEvent {
+            key: Key::Enter,
+            mods: Default::default(),
+        });
+        rt.frame(1. / 60.);
+        assert!(
+            rt.state.app.conversations[&chat].messages[0]
+                .reactions
+                .is_empty()
+        );
+        open(&mut rt);
+        rt.paste("no such reaction");
+        rt.frame(1. / 60.);
+        rt.frame(1. / 60.);
+        assert!(rt.find("reaction-scroll").is_none());
+        rt.key(KeyEvent {
+            key: Key::Escape,
+            mods: Default::default(),
+        });
+        rt.frame(1. / 60.);
+        assert!(rt.find("reaction-picker").is_none());
+        open(&mut rt);
+        rt.pointer_down(1., 1.);
+        rt.pointer_up(1., 1.);
+        rt.frame(1. / 60.);
+        assert!(rt.find("reaction-picker").is_none());
+        assert_eq!(rt.state.fields.composer.text, "unsent");
+        assert_eq!(rt.state.app.conversations[&chat].messages.len(), 2);
+        open(&mut rt);
+        rt.update(|s, _| {
+            s.app.conversations.get_mut(&chat).unwrap().messages[0].deleted = true;
+            s.dirty = true;
+        });
+        rt.frame(1. / 60.);
+        assert!(rt.find("reaction-picker").is_none());
     }
 
     #[test]

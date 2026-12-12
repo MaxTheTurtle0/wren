@@ -1,6 +1,6 @@
 # Feature support
 
-Wren 0.3.15 uses Rune throughout. The Graph capabilities below carry forward
+Wren 0.3.16 uses Rune throughout. The Graph capabilities below carry forward
 from 0.2. Earlier live acceptance results describe the build tested at the
 time. The Rune client supports Dark, Light and System. It uses fitted image
 previews and a standalone performance probe. The previous named palettes,
@@ -20,6 +20,9 @@ previews and a standalone performance probe. The previous named palettes,
 Hover over a message or focus it with Tab to see quick reactions, Reply and
 Copy in one floating row. Your own chat messages also have Edit and Delete.
 The toolbar leaves the message and scroll position in place.
+Choose **More reactions** (smiley with a plus) to browse emoji or search by
+name, shortcode or emoji. Select an existing reaction of yours to remove it.
+Search runs locally. Escape closes the picker without changing your draft.
 
 | Feature | Status | Notes |
 |---|---|---|

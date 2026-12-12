@@ -396,3 +396,217 @@ pub(super) fn status_menu(s: &State, t: Theme) -> Option<El> {
         5.,
     ))
 }
+
+const COLUMNS: usize = 8;
+const CELL: f32 = 36.;
+const POPULAR: [&str; 16] = [
+    "🎉", "🔥", "👏", "🙏", "🚀", "👀", "✅", "💯", "🫶", "🙌", "💪", "🤝", "✨", "😍", "🤔", "😂",
+];
+
+pub(super) struct ReactionPicker {
+    search: TextEdit,
+    query: String,
+    items: Vec<&'static emojis::Emoji>,
+}
+
+// Keep the default grid compatible with older system emoji fonts. An
+// explicitly pasted emoji can still use a newer glyph or a skin tone.
+fn catalog() -> impl Iterator<Item = &'static emojis::Emoji> {
+    emojis::iter().filter(|e| e.emoji_version().major() <= 15)
+}
+
+impl ReactionPicker {
+    pub(super) fn new() -> Self {
+        let items = POPULAR
+            .into_iter()
+            .filter_map(emojis::get)
+            .chain(catalog().filter(|e| !POPULAR.contains(&e.as_str())))
+            .collect();
+        Self {
+            search: TextEdit::default(),
+            query: String::new(),
+            items,
+        }
+    }
+
+    fn filter(&mut self) {
+        self.query.clone_from(&self.search.text);
+        let q = self.query.trim().trim_matches(':').to_lowercase();
+        if q.is_empty() {
+            self.items = Self::new().items;
+        } else if let Some(emoji) = emojis::get(&q) {
+            self.items = vec![emoji];
+        } else {
+            self.items.clear();
+            self.items.extend(catalog().filter(|e| {
+                e.name().to_ascii_lowercase().contains(&q)
+                    || e.shortcodes().any(|code| code.contains(&q))
+            }));
+            // Exact matches come first so Return can pick a shortcode unambiguously.
+            if let Some(i) = self.items.iter().position(|e| {
+                e.name().eq_ignore_ascii_case(&q) || e.shortcodes().any(|code| code == q)
+            }) {
+                self.items.swap(0, i);
+            }
+        }
+    }
+}
+
+impl State {
+    fn reaction_target(&self) -> Option<&Message> {
+        self.app
+            .conversation(self.app.open.as_ref()?)?
+            .find(self.action_message.as_deref()?)
+            .filter(|m| !m.deleted && !m.system)
+    }
+
+    pub(super) fn sync_reactions(&mut self, dirty: bool, tx: &mut Tx) -> bool {
+        if self.reaction_picker.is_none() {
+            return false;
+        }
+        if self.app.overlay.is_some() || (dirty && self.reaction_target().is_none()) {
+            self.close_reactions();
+            return true;
+        }
+        if let Some(p) = &mut self.reaction_picker
+            && p.query != p.search.text
+        {
+            p.filter();
+            tx.scroll_to("reaction-scroll", 0., 0.);
+            return true;
+        }
+        false
+    }
+
+    fn close_reactions(&mut self) {
+        self.reaction_picker = None;
+        self.action_message = None;
+    }
+
+    fn react(&mut self, emoji: &str) {
+        if let Some(m) = self.reaction_target() {
+            self.action(Action::React {
+                conversation: self.app.open.clone().unwrap(),
+                message: m.id.clone(),
+                emoji: emoji.to_owned(),
+                on: !has_reaction(self, m, emoji),
+            });
+        }
+    }
+}
+
+pub(super) fn has_reaction(s: &State, m: &Message, emoji: &str) -> bool {
+    m.reactions
+        .iter()
+        .any(|r| r.emoji == emoji && r.users.iter().any(|id| id == s.app.me()))
+}
+
+pub(super) fn reaction_button(t: Theme, emoji: &'static str, mine: bool) -> El {
+    let name = emojis::get(emoji).map_or(emoji, |e| e.name());
+    t.control(name)
+        .key(emoji)
+        .help(name)
+        .a11y_selected(mine)
+        .fill(if mine { t.accent.alpha(0.15) } else { t.field })
+        .hover_fill(t.active)
+        .child(label_text(emoji, 17., 400., t.fg))
+        .on_press(move |s: &mut State| s.react(emoji))
+}
+
+pub(super) fn reactions(s: &State, t: Theme) -> Option<El> {
+    let p = s.reaction_picker.as_ref()?;
+    let search = row()
+        .w_full()
+        .h(34.)
+        .center_y()
+        .gap(8.)
+        .px(10.)
+        .fill(t.bg)
+        .border(1., t.line)
+        .radius(8.)
+        .child(glyph(&SEARCH, 15., t.muted))
+        .child(
+            text_input(&p.search, TextStyle::new(13., 400.))
+                .key("reaction-search")
+                .label("Search emoji")
+                .single_line()
+                .w(0.)
+                .grow(1.)
+                .color(t.fg)
+                .caret_color(t.accent)
+                .placeholder("Search emoji", t.muted)
+                .on_edit_opt(|s: &mut State| s.reaction_picker.as_mut().map(|p| &mut p.search))
+                .on_submit(|s: &mut State, _| {
+                    if let Some(emoji) = s
+                        .reaction_picker
+                        .as_ref()
+                        .and_then(|p| p.items.first().copied())
+                    {
+                        s.react(emoji.as_str());
+                    }
+                }),
+        );
+    // Look up the current message once per view, not once per visible row.
+    let mine: Vec<_> = s
+        .reaction_target()?
+        .reactions
+        .iter()
+        .filter(|r| r.users.iter().any(|id| id == s.app.me()))
+        .map(|r| r.emoji.clone())
+        .collect();
+    let grid =
+        col()
+            .growth(rune::GrowthSpec::default())
+            .w_full()
+            .instant_changes()
+            .virtual_rows(
+                p.items.len().div_ceil(COLUMNS),
+                CELL,
+                |_: &State, n| format!("reactions-{n}").into(),
+                move |s: &State, n| {
+                    let Some(p) = &s.reaction_picker else {
+                        return row();
+                    };
+                    row().w_full().h(CELL).children(
+                        p.items
+                            .iter()
+                            .skip(n * COLUMNS)
+                            .take(COLUMNS)
+                            .map(|&emoji| {
+                                let code = emoji.as_str();
+                                reaction_button(t, code, mine.iter().any(|v| v == code))
+                                    .size(CELL, CELL)
+                            }),
+                    )
+                },
+            )
+            .virtual_rows_version(&p.query);
+    Some(
+        col()
+            .key("reaction-picker")
+            .role("dialog")
+            .label("More reactions")
+            .anchored_fit("more-reactions", Side::Bottom, Align::Center, 6.)
+            .modal(true, State::close_reactions)
+            .directional_focus()
+            .w(CELL * COLUMNS as f32 + 20.)
+            .h(240.)
+            .min_h(0.)
+            .padding(10.)
+            .gap(6.)
+            .radius(13.)
+            .fill(t.field)
+            .border(1., t.line)
+            .shadow(6., 20., Color::BLACK.alpha(0.25))
+            .motion(rune::Spring::NONE)
+            .child(search)
+            .child(if p.items.is_empty() {
+                col()
+                    .grow(1.)
+                    .center()
+                    .child(line("No matching emoji", 13., 400., t.muted))
+            } else {
+                scroller("reaction-scroll").child(grid)
+            }),
+    )
+}

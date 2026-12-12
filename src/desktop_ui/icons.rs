@@ -61,3 +61,7 @@ pub static FILE_TEXT: Icon = Icon::svg(
     "file-text",
     include_str!("../../assets/icons/file-text.svg"),
 );
+pub static SMILE_PLUS: Icon = Icon::svg(
+    "smile-plus",
+    include_str!("../../assets/icons/smile-plus.svg"),
+);
