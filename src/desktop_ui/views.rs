@@ -564,6 +564,8 @@ fn conversation(
     let first_unread = a.first_unread();
     let messages = col()
         .key("messages")
+        // Animate the viewport with the composer, but insert messages at full height.
+        .instant_changes()
         // Keep drag selection continuous across rich-text blocks and virtual rows.
         .selection_group(true)
         .w_full()
@@ -619,8 +621,6 @@ fn conversation(
         .virtual_rows_version((a.active, id, s.revision, first_unread));
     let history = col()
         .key("history")
-        // Virtual rows need a growth stack, but messages arrive at their full height.
-        .instant_changes()
         .grow(1.)
         .h(0.)
         .w_full()

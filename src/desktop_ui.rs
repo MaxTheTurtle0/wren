@@ -1671,6 +1671,78 @@ mod tests {
     }
 
     #[test]
+    fn chat_follows_the_composer_only_when_pinned() {
+        let mut rt = demo();
+        rt.set_viewport((1000., 540.), 1.);
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        click(&mut rt, "c-19:demo-launch@thread.v2");
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        let chat = rt.state.app.open.clone().unwrap();
+        let last = rt.state.app.conversations[&chat]
+            .messages
+            .last()
+            .unwrap()
+            .id
+            .clone();
+        let top = |rt: &Runtime<State>| rt.presented("composer-box").unwrap().0[1];
+        let gap = |rt: &Runtime<State>| {
+            let [_, y, _, h] = rt.presented(&last).unwrap().0;
+            top(rt) - (y + h)
+        };
+        let initial_gap = gap(&rt);
+        let initial_top = top(&rt);
+        let follow = |rt: &mut Runtime<State>| {
+            let start = top(rt);
+            for _ in 0..15 {
+                assert!(
+                    (gap(rt) - initial_gap).abs() < 0.1,
+                    "chat separated from composer"
+                );
+                rt.frame(1. / 60.);
+            }
+            rt.settle_all();
+            rt.frame(1. / 60.);
+            assert!((gap(rt) - initial_gap).abs() < 0.1);
+            assert!(
+                (top(rt) - start).abs() > 1.,
+                "composer jumped to its final position"
+            );
+        };
+
+        click(&mut rt, "toggle-emoji");
+        follow(&mut rt);
+        assert!(top(&rt) < initial_top);
+        click(&mut rt, "toggle-emoji");
+        follow(&mut rt);
+        assert_eq!(top(&rt), initial_top);
+
+        click(&mut rt, "composer");
+        rt.paste_content(
+            rune::ClipboardContent::new("")
+                .with_image(rune::ClipboardImage::from_rgba(1, 1, &[255; 4]).unwrap()),
+        );
+        rt.frame(1. / 60.);
+        follow(&mut rt);
+        assert!(top(&rt) < initial_top);
+
+        rt.update(|_, tx| tx.scroll_to_instant("history", 0., 20.));
+        rt.frame(1. / 60.);
+        assert_eq!(rt.scroll_pinned("history"), Some(false));
+        let reading = rt.scroll_offset_f64("history");
+        let anchor = rt.presented("messages").unwrap().0[1];
+        for _ in 0..2 {
+            click(&mut rt, "toggle-emoji");
+            for _ in 0..20 {
+                assert_eq!(rt.scroll_offset_f64("history"), reading);
+                assert_eq!(rt.presented("messages").unwrap().0[1], anchor);
+                rt.frame(1. / 60.);
+            }
+        }
+    }
+
+    #[test]
     fn chat_messages_land_on_the_first_frame() {
         fn assert_landed(rt: &mut Runtime<State>) {
             let id = rt.state.app.open.as_ref().unwrap();
