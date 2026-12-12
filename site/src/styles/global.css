@@ -1,26 +1,20 @@
 :root {
-  color-scheme: light dark;
-  --window: light-dark(#fafbf9, #0b0c0c);
-  --panel: light-dark(white, #151616);
-  --text: light-dark(#161917, #f3f5f4);
-  --secondary: light-dark(#4e5653, #adb4b0);
-  --dim: light-dark(#606966, #949e99);
-  --outline: light-dark(#dce2df, #292e2c);
-  --rail: light-dark(#e8edea, #202422);
-  --accent: light-dark(#006e54, #74e7c3);
-  --teams: light-dark(#6243ad, #baa8ff);
-  --on-accent: light-dark(#fff, #08251d);
+  color-scheme: dark;
+  --window: #0b0c0c;
+  --panel: #151616;
+  --text: #f3f5f4;
+  --secondary: #adb4b0;
+  --dim: #949e99;
+  --outline: #292e2c;
+  --rail: #202422;
+  --accent: #74e7c3;
+  --teams: #baa8ff;
+  --on-accent: #08251d;
   --highlight: color-mix(in srgb, var(--accent) 10%, var(--window));
   --shot-shadow: 0 12px 26px -16px #0005;
   --sans: "Schibsted Grotesk Variable", "Helvetica Neue", sans-serif;
   --mono: "IBM Plex Mono", monospace;
   --gutter: clamp(18px, 5vw, 58px);
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-}
-:root[data-theme="light"] {
-  color-scheme: light;
 }
 *,
 *::before,
@@ -47,13 +41,10 @@ a {
 a:hover {
   text-decoration: underline;
 }
-button,
-select {
+button {
   font: inherit;
   color: inherit;
   cursor: pointer;
-}
-button {
   border: 0;
   background: none;
 }
@@ -84,13 +75,6 @@ img {
   z-index: 200;
   padding: 8px;
   background: var(--panel);
-}
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-  overflow: hidden;
 }
 code,
 kbd,
@@ -124,11 +108,9 @@ p {
 }
 .bar-in,
 nav,
-.tools,
 .brand,
 .actions,
 .btn,
-.theme,
 footer {
   display: flex;
   align-items: center;
@@ -151,39 +133,16 @@ nav {
   gap: clamp(18px, 2.4vw, 36px);
 }
 nav a,
-.tools a {
+.github {
   font-size: 14px;
   color: var(--secondary);
 }
-.tools {
-  gap: 20px;
-}
-.tools a {
+.github {
   color: var(--text);
-}
-.theme {
-  position: relative;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  color: var(--secondary);
-}
-.theme select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-}
-.theme:hover {
-  background: var(--rail);
-}
-.theme:focus-within {
-  outline: 2px solid var(--accent);
 }
 .brand:hover,
 nav a:hover,
-.tools a:hover {
+.github:hover {
   color: var(--accent);
   text-decoration: none;
 }
@@ -406,7 +365,7 @@ footer p {
 footer nav {
   white-space: nowrap;
 }
-html:not(.js) :is(.theme, .switcher, .copy) {
+html:not(.js) :is(.switcher, .copy) {
   display: none;
 }
 @media (max-width: 980px) {

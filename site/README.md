@@ -13,10 +13,9 @@ sources beside this directory can be older than the release.
 ## Updating the assets
 
 - Capture only the offline demo with the released executable. Use
-  `wren --screenshot out.png --page group,dark --size 1180x740` and repeat
-  with light mode. Save the two group captures as `public/shots/chats-*.png`.
-  Repeat for `channel`, `calendar` and `calls` under their own names. Check
-  the gallery in each theme and refresh the 1200×630 social preview.
+  `wren --screenshot public/shots/chats-dark.png --page group,dark --size 1180x740`.
+  Repeat for `channel`, `calendar` and `calls` under their own names. Keep the
+  gallery dark regardless of system preferences and refresh the 1200×630 social preview.
 - The performance comparison uses two 120-second idle runs on the same M3
   MacBook Air. It compares Wren 0.3.11 with Teams 26334.2002.5446.5863.
   Each CSV under `public/benchmarks/` contains aggregate, per-second app
@@ -25,7 +24,7 @@ sources beside this directory can be older than the release.
   Update the method, both clips and the data together when measuring again.
   Keep process IDs and personal data out of the samples.
 - Run `npm run build` and check both download URLs against the tagged assets.
-  Check the four views, theme preference, comparison toggle and setup links
+  Check the four views, comparison toggle and setup links
   on a narrow phone and a desktop.
 
 ## Run locally

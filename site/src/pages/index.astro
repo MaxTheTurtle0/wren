@@ -51,31 +51,9 @@ const keys = [
         <a href="#connections">Privacy</a>
         <a href="#start">Get started</a>
       </nav>
-      <div class="tools">
-        <a href={repo}>
-          GitHub <span aria-hidden="true">↗</span>
-        </a>
-        <label class="theme">
-          <span class="sr">Colour theme</span>
-          <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.8"
-            aria-hidden="true"
-          >
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" />
-          </svg>
-          <select aria-label="Colour theme" title="Colour theme">
-            <option value="system">System</option>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
-      </div>
+      <a class="github" href={repo}>
+        GitHub <span aria-hidden="true">↗</span>
+      </a>
     </div>
   </header>
 
@@ -126,16 +104,7 @@ const keys = [
             ))}
           </div>
           <a class="preview" href="/shots/chats-dark.png" title="Open full-size screenshot">
-            <picture>
-              <source srcset="/shots/chats-dark.png" media="(prefers-color-scheme: dark)" />
-              <img
-                src="/shots/chats-light.png"
-                width="2360"
-                height="1480"
-                alt={views[0][2]}
-                fetchpriority="high"
-              />
-            </picture>
+            <img src="/shots/chats-dark.png" width="2360" height="1480" alt={views[0][2]} fetchpriority="high" />
           </a>
         </div>
       </div>
@@ -276,41 +245,17 @@ cargo run --release -- --demo</code></pre>
   </footer>
 
   <script>
-    const root = document.documentElement;
-    const theme = document.querySelector("select")!;
     const preview = document.querySelector<HTMLAnchorElement>(".preview")!;
     const shot = preview.querySelector("img")!;
-    const source = preview.querySelector("source")!;
     const views = document.querySelectorAll<HTMLButtonElement>("[data-view]");
-    const dark = matchMedia("(prefers-color-scheme: dark)");
-    theme.value = root.dataset.theme ?? "system";
-    function updateView() {
-      const current = [...views].find((b) => b.getAttribute("aria-pressed") === "true")!;
-      const path = "/shots/" + current.dataset.view;
-      const isDark = theme.value === "system" ? dark.matches : theme.value === "dark";
-      source.srcset = path + "-dark.png";
-      source.media = isDark ? "all" : "not all";
-      shot.src = path + "-light.png";
-      shot.alt = current.dataset.alt!;
-      preview.href = path + (isDark ? "-dark.png" : "-light.png");
-    }
-    theme.addEventListener("change", () => {
-      if (theme.value === "system") delete root.dataset.theme;
-      else root.dataset.theme = theme.value;
-      try {
-        if (root.dataset.theme) localStorage.setItem("wren-theme", theme.value);
-        else localStorage.removeItem("wren-theme");
-      } catch {}
-      updateView();
-    });
     views.forEach((button) =>
       button.addEventListener("click", () => {
         views.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
-        updateView();
+        preview.href = "/shots/" + button.dataset.view + "-dark.png";
+        shot.src = preview.href;
+        shot.alt = button.dataset.alt!;
       }),
     );
-    dark.addEventListener("change", updateView);
-    updateView();
 
     const copy = document.querySelector<HTMLButtonElement>(".copy")!;
     copy.addEventListener("click", async () => {
