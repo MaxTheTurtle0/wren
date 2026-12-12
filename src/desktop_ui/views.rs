@@ -947,14 +947,52 @@ fn rich(s: &State, t: Theme, m: &Message) -> El {
 }
 fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -> El {
     let a = &s.app;
-    let mut box_ui = col()
+    let draft = a.drafts.get(id);
+    let with_images = draft.filter(|d| !d.images.is_empty() || d.pending_pastes > 0);
+    // Keep both slots mounted. Rune clips each reveal to the space it has
+    // gained so it can't paint over a sibling, the editor or the toolbar.
+    let slot = |key: &'static str, content: Option<El>| {
+        let area = col().key(key).clip_y();
+        match content {
+            Some(row) => area.pb(10.).child(row),
+            None => area,
+        }
+    };
+    let images = slot(
+        "image-slot",
+        with_images.map(|d| attachments::draft_images(s, t, d)),
+    );
+    let emoji = slot(
+        "emoji-slot",
+        s.emoji.map(|_| {
+            row()
+                .key("emoji-row")
+                .gap(5.)
+                .children(QUICK_REACTIONS.into_iter().map(|v| {
+                    t.control(v)
+                        .w(32.)
+                        .child(label_text(v, 15., 400., t.fg))
+                        .on_press(move |s: &mut State, tx: &mut Tx| {
+                            s.fields.composer.insert(v);
+                            s.emoji = None;
+                            tx.focus("composer", false);
+                        })
+                }))
+        }),
+    );
+    // Add the newer row above the one the user is already looking at.
+    let box_ui = col()
         .key("composer-box")
         .fill(t.field)
         .border(1., t.line)
         .radius(14.)
-        .padding(12.)
-        .gap(10.);
-    if let Some(d) = a.drafts.get(id) {
+        .padding(12.);
+    let mut box_ui = if s.emoji == Some(EmojiPosition::BelowImages) {
+        box_ui.child(images).child(emoji)
+    } else {
+        box_ui.child(emoji).child(images)
+    };
+    if let Some(d) = draft {
         if d.editing.is_some() || d.reply_to.is_some() {
             let name = d
                 .reply_to
@@ -964,6 +1002,8 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
                 .unwrap_or_else(|| "Editing message".into());
             box_ui = box_ui.child(
                 row()
+                    .key("reply-context")
+                    .pb(10.)
                     .center_y()
                     .child(line(name, 13., 500., t.accent).w(0.).grow(1.))
                     .child(t.tool(&X, "Cancel", Action::CancelCompose)),
@@ -972,6 +1012,8 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
         for (n, f) in d.files.iter().enumerate() {
             box_ui = box_ui.child(
                 row()
+                    .key(format!("draft-file-{n}"))
+                    .pb(10.)
                     .center_y()
                     .gap(8.)
                     .child(glyph(&FILE_TEXT, 17., t.accent))
@@ -987,10 +1029,8 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
                     .child(t.tool(&X, "Remove attachment", Action::RemoveFile(n))),
             );
         }
-        if !d.images.is_empty() || d.pending_pastes > 0 {
-            box_ui = box_ui.child(attachments::draft_images(s, t, d));
-        }
     }
+    let has_images = with_images.is_some();
     let mut edit = text_input(&s.fields.composer, TextStyle::new(14., 400.))
         .key("composer")
         .label("Message")
@@ -1008,7 +1048,7 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
             true
         })
         .on_submit(|s: &mut State, _| s.send());
-    if let Some(draft) = a.drafts.get(id)
+    if let Some(draft) = draft
         && draft.editing.is_none()
         && !draft.mentions.is_empty()
     {
@@ -1019,6 +1059,7 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
         edit = edit.spans(spans);
     }
     let bar = row()
+        .key("composer-toolbar")
         .center_y()
         .gap(3.)
         .child(t.tool(&PAPERCLIP, "Attach files", Action::AttachFiles))
@@ -1041,15 +1082,22 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
                     } else {
                         "@"
                     });
-                    s.emoji = false;
+                    s.emoji = None;
                     tx.focus("composer", false);
                 }),
         )
         .child(
             t.control("Emoji")
+                .key("toggle-emoji")
                 .w(32.)
                 .child(glyph(&SMILE, 17., t.muted))
-                .on_press(|s: &mut State| s.emoji = !s.emoji),
+                .on_press(move |s: &mut State| {
+                    s.emoji = s.emoji.is_none().then_some(if has_images {
+                        EmojiPosition::AboveImages
+                    } else {
+                        EmojiPosition::BelowImages
+                    });
+                }),
         )
         .child(space())
         .child(
@@ -1069,20 +1117,10 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
                         .on_press(|s: &mut State| s.send()),
                 ),
         );
-    if s.emoji {
-        box_ui = box_ui.child(row().gap(5.).children(QUICK_REACTIONS.into_iter().map(|v| {
-            t.control(v)
-                .w(32.)
-                .child(label_text(v, 15., 400., t.fg))
-                .on_press(move |s: &mut State, tx: &mut Tx| {
-                    s.fields.composer.insert(v);
-                    s.emoji = false;
-                    tx.focus("composer", false);
-                })
-        })));
-    }
-    col()
-        .px(20.)
-        .py(16.)
-        .child(box_ui.child(rune::auto_grow(edit, 1, 6)).child(bar))
+    let controls = col()
+        .key("composer-controls")
+        .gap(10.)
+        .child(rune::auto_grow(edit, 1, 6))
+        .child(bar);
+    col().px(20.).py(16.).child(box_ui.child(controls))
 }

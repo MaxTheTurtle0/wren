@@ -96,6 +96,12 @@ enum Page {
 }
 const COMPACT_WIDTH: f32 = 760.;
 
+#[derive(Clone, Copy, PartialEq)]
+enum EmojiPosition {
+    AboveImages,
+    BelowImages,
+}
+
 pub struct State {
     pub app: App,
     ctx: UiContext,
@@ -107,7 +113,7 @@ pub struct State {
     pub handle: Option<rune::AppHandle<State>>,
     dirty: bool,
     revision: u64,
-    emoji: bool,
+    emoji: Option<EmojiPosition>,
     mentions: pickers::Mentions,
     status_choice: Option<usize>,
     sidebar_hidden: bool,
@@ -132,7 +138,7 @@ impl State {
             handle: None,
             dirty: true,
             revision: 0,
-            emoji: false,
+            emoji: None,
             mentions: Default::default(),
             status_choice: None,
             sidebar_hidden: false,
@@ -195,6 +201,7 @@ impl State {
         self.app.window_event(focused, false, &self.ctx);
     }
     fn restore(&mut self) {
+        self.emoji = None;
         self.mentions = Default::default();
         self.compact_list = false;
         let a = &self.app;
@@ -1151,6 +1158,74 @@ mod tests {
         assert!(rt.state.app.overlay.is_none());
     }
     #[test]
+    fn composer_expands_upward_without_replaying_existing_controls() {
+        let mut rt = demo();
+        click(&mut rt, "composer");
+        rt.paste("Draft text");
+        rt.settle_all();
+        rt.frame(1. / 60.);
+        let controls = [
+            "composer",
+            "composer-toolbar",
+            "paste-image",
+            "toggle-emoji",
+            "newline-hint",
+            "send",
+        ];
+        let initial = controls.map(|k| rt.presented(k).unwrap());
+        let bounds = |rt: &Runtime<State>| rt.presented("composer-box").unwrap().0;
+        let base = bounds(&rt);
+        let check = |rt: &Runtime<State>| {
+            for (key, (rect, opacity)) in controls.iter().zip(initial) {
+                let (now, alpha) = rt.presented(key).unwrap();
+                assert_eq!(alpha, opacity, "{key} faded");
+                assert!(
+                    rect.iter().zip(now).all(|(a, b)| (a - b).abs() < 0.01),
+                    "{key} moved from {rect:?} to {now:?}"
+                );
+            }
+            let box_rect = bounds(rt);
+            assert!((box_rect[1] + box_rect[3] - base[1] - base[3]).abs() < 0.01);
+        };
+        let animate = |rt: &mut Runtime<State>, existing: Option<&str>| {
+            let previous = existing.map(|key| (key, rt.presented(key).unwrap()));
+            for _ in 0..12 {
+                check(rt);
+                if let Some((key, (rect, opacity))) = previous {
+                    let (now, alpha) = rt.presented(key).unwrap();
+                    assert_eq!(alpha, opacity);
+                    assert!((now[1] - rect[1]).abs() < 0.01, "{key} moved");
+                }
+                rt.frame(1. / 60.);
+            }
+            rt.settle_all();
+            rt.frame(1. / 60.);
+            check(rt);
+        };
+        click(&mut rt, "toggle-emoji");
+        assert!(rt.presented("emoji-row").unwrap().1 < 1.);
+        assert!(bounds(&rt)[1] < base[1]);
+        animate(&mut rt, None);
+        let emoji_top = bounds(&rt)[1];
+        click(&mut rt, "composer");
+        rt.paste_content(
+            rune::ClipboardContent::new("")
+                .with_image(rune::ClipboardImage::from_rgba(1, 1, &[255; 4]).unwrap()),
+        );
+        rt.frame(1. / 60.);
+        assert!(rt.presented("draft-images").unwrap().1 < 1.);
+        assert!(bounds(&rt)[1] < emoji_top);
+        animate(&mut rt, Some("emoji-row"));
+        click(&mut rt, "toggle-emoji");
+        animate(&mut rt, None);
+        click(&mut rt, "toggle-emoji");
+        animate(&mut rt, Some("draft-images"));
+        click(&mut rt, "toggle-emoji");
+        animate(&mut rt, Some("draft-images"));
+        assert_eq!(rt.state.fields.composer.text, "Draft text");
+    }
+
+    #[test]
     fn composer_pastes_image_snapshot_once_and_keeps_text_editing_native() {
         let mut rt = demo();
         let clipboard = rune::clipboard::memory();
@@ -1206,6 +1281,14 @@ mod tests {
         }
         assert_eq!(rt.state.app.drafts[&chat].images.len(), 2);
         assert_eq!(rt.state.thumbnails.len(), 1);
+        // The zero-time frames above haven't revealed the thumbnail yet.
+        // Click during the expansion, once its centre is visible.
+        for _ in 0..8 {
+            rt.frame(1. / 60.);
+        }
+        let [_, y, _, h] = rt.presented("preview-image-0").unwrap().0;
+        let [_, top, _, height] = rt.presented("image-slot").unwrap().0;
+        assert!((top..top + height).contains(&(y + h / 2.)));
         click(&mut rt, "preview-image-0");
         assert!(matches!(
             rt.state.app.overlay,
