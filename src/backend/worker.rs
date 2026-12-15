@@ -1466,12 +1466,11 @@ async fn fetch_resource(
             // What the cache has, at once.
             let (cached, since) = {
                 let store = store.lock().unwrap_or_else(|p| p.into_inner());
-                (
-                    store
-                        .messages(conversation, CACHED_MESSAGES)
-                        .unwrap_or_default(),
-                    store.chat_cursor(conversation),
-                )
+                let cached = store
+                    .messages(conversation, CACHED_MESSAGES)
+                    .unwrap_or_default();
+                let since = store.chat_cursor(conversation, &cached);
+                (cached, since)
             };
             let had_cache = !cached.is_empty();
             if had_cache {

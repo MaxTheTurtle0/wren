@@ -4,7 +4,8 @@ use super::types as g;
 use crate::html;
 use crate::model::{
     Attachment, AttachmentKind, Availability, Channel, ChannelKind, Chat, ChatKind, ConversationId,
-    Meeting, Member, Message, Presence, Preview, Profile, Reaction, Team, reaction_emoji,
+    ForwardedMessage, Meeting, Member, Message, Presence, Preview, Profile, Reaction, Team,
+    reaction_emoji,
 };
 use crate::time::{parse_civil, parse_iso};
 
@@ -195,7 +196,11 @@ pub fn message(message: g::ChatMessage, conversation: Option<&ConversationId>) -
             }),
         }
     }
-    let attachments = message.attachments.iter().filter_map(attachment).collect();
+    let attachments = if deleted {
+        Vec::new()
+    } else {
+        message.attachments.iter().filter_map(attachment).collect()
+    };
     let conversation = conversation.cloned().or_else(|| {
         if let Some(chat) = &message.chat_id {
             return Some(ConversationId::Chat(chat.clone()));
@@ -295,6 +300,35 @@ pub fn message(message: g::ChatMessage, conversation: Option<&ConversationId>) -
 fn attachment(attachment: &g::Attachment) -> Option<Attachment> {
     let content_type = attachment.content_type.clone();
     let kind = match content_type.as_deref() {
+        Some("forwardedMessageReference") => {
+            let original: g::ForwardedMessageReference = attachment
+                .content
+                .as_deref()
+                .and_then(|c| serde_json::from_str(c).ok())
+                .unwrap_or_default();
+            let sender = original.original_message_sender.as_ref();
+            AttachmentKind::Forwarded(ForwardedMessage {
+                author_id: sender
+                    .and_then(g::IdentitySet::id)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned),
+                author: sender
+                    .and_then(g::IdentitySet::name)
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned),
+                sent: original
+                    .original_sent_date_time
+                    .as_deref()
+                    .and_then(parse_iso),
+                body: html::parse(
+                    original
+                        .original_message_content
+                        .as_deref()
+                        .unwrap_or_default(),
+                ),
+            })
+        }
         Some("messageReference") => {
             let content: serde_json::Value = attachment
                 .content

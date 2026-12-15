@@ -1468,7 +1468,7 @@ impl App {
             .iter()
             .filter(|m| !m.system && !m.deleted && !m.is_from(&me))
             .filter(|m| newest_before.is_some_and(|newest| m.created > newest))
-            .map(|m| (m.author.clone(), m.body.summary(140)))
+            .map(|m| (m.author.clone(), m.summary(140)))
             .collect();
         if merge == Merge::Older && !messages.is_empty() {
             entry.restore_history_anchor = true;
@@ -1498,7 +1498,9 @@ impl App {
                 .and_then(|c| c.messages.last())
                 .cloned()
             && let Some(chat) = self.chats.iter_mut().find(|c| &c.id == chat_id)
-            && chat.preview.as_ref().is_none_or(|p| p.at < last.created)
+            && chat.preview.as_ref().is_none_or(|p| {
+                p.at < last.created || (p.message_id == last.id && p.text.is_empty() && !p.deleted)
+            })
             && last.delivery == Delivery::Sent
         {
             chat.preview = Some(crate::model::Preview {
@@ -2467,7 +2469,7 @@ impl App {
                 kind: crate::model::AttachmentKind::Quote {
                     message_id: quoted.clone(),
                     author: Some(original.author.clone()),
-                    preview: original.body.summary(200),
+                    preview: original.summary(200),
                 },
                 name: None,
                 content_type: Some("messageReference".into()),
@@ -2617,7 +2619,7 @@ impl App {
                     .messages
                     .iter()
                     .flat_map(|m| std::iter::once(m).chain(m.replies.iter()))
-                    .filter(|m| !m.system && m.body.to_plain().to_lowercase().contains(&needle))
+                    .filter(|m| !m.system && m.to_plain().to_lowercase().contains(&needle))
                     .map(move |m| SearchHit {
                         conversation: id.clone(),
                         message_id: m
@@ -2626,7 +2628,7 @@ impl App {
                             .filter(|_| id.is_channel())
                             .unwrap_or_else(|| m.id.clone()),
                         author: m.author.clone(),
-                        snippet: m.body.summary(140),
+                        snippet: m.summary(140),
                         at: m.created,
                     })
             })
@@ -2672,7 +2674,7 @@ impl App {
 
 /// What the chat list shows for a message: its text, or its files.
 fn preview_text(message: &Message) -> String {
-    let text = message.body.summary(140);
+    let text = message.summary(140);
     if !text.is_empty() {
         return text;
     }

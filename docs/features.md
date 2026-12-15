@@ -30,6 +30,7 @@ Search runs locally. Escape closes the picker without changing your draft.
 | Message history with paging | Works | Messages appear at full height on the first frame. Drag across paragraphs and messages to copy their text in order. Blank lines and indentation are preserved. History loads 50 per page. For chats cached before 0.3.9, the next normal refresh reloads the newest page once to restore missing line breaks, then resumes timestamp-based updates. Cached older pages load first and preserve the visible row. |
 | Send messages (rich text from light markdown) | Works | Optimistic, with retry on failure. Enter sends when the mention menu is closed. Shift+Enter adds a line, including while editing or showing mention suggestions. Long drafts scroll inside a bounded editor, keeping history and composer controls visible |
 | Quote replies in chats | Works | `replyWithQuote` |
+| Received forwards | Works | Shows the full embedded text, original sender, avatar and time when available. If Graph omits the content, Wren suggests opening the message in Teams. The next normal refresh restores forwards cached by older builds on the newest page of 50 messages. |
 | Quick reactions | Works | `setReaction` / `unsetReaction`; legacy names mapped to emoji |
 | Edit and delete your messages | Works | Chats: Chat.ReadWrite. Channels: needs ChannelMessage.ReadWrite (admin), hidden otherwise |
 | Mark read | Works | `markChatReadForUser` when a chat is opened |

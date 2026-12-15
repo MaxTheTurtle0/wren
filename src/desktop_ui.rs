@@ -1489,6 +1489,69 @@ mod tests {
     }
 
     #[test]
+    fn forwarded_message_renders_the_original_list_without_a_cover_note() {
+        let mut rt = demo();
+        let (backend, mut commands) = Backend::recording();
+        let raw = serde_json::from_value(serde_json::json!({
+            "id": "forward",
+            "from": {"user": {"displayName": "Ada"}},
+            "body": {"contentType": "html", "content": "<attachment id=\"42\"></attachment>"},
+            "attachments": [{
+                "id": "42", "contentType": "forwardedMessageReference",
+                "content": serde_json::json!({
+                    "originalMessageSender": {"user": {"id": "original", "displayName": "Grace Hopper"}},
+                    "originalSentDateTime": "2026-10-10T09:00:00Z",
+                    "originalMessageContent": "<p>Review notes</p><ol><li>Check <b>links</b></li><li>Publish</li></ol>"
+                }).to_string()
+            }]
+        })).unwrap();
+        rt.update(|s, _| {
+            s.app.demo = false;
+            s.app.backend = backend;
+            let id = s.app.open.clone().unwrap();
+            s.app.conversations.get_mut(&id).unwrap().messages =
+                vec![crate::graph::convert::message(raw, Some(&id))];
+            s.dirty = true;
+        });
+        for w in [1200., 380.] {
+            rt.set_viewport((w, 750.), 1.);
+            rt.settle_all();
+            rt.frame(1. / 60.);
+            let elements = rt.elements();
+            let sent = time::date_time(time::parse_iso("2026-10-10T09:00:00Z").unwrap());
+            let [ax, ay, aw, ah] = rt
+                .presented("forward/attachment-0/forward-avatar")
+                .unwrap()
+                .0;
+            assert_eq!((aw, ah), (24., 24.));
+            for value in [
+                "Ada",
+                "Forwarded from Grace Hopper",
+                &sent,
+                "Review notes",
+                "1.  Check links",
+                "2.  Publish",
+            ] {
+                let element = elements
+                    .iter()
+                    .find(|e| e.text.as_deref() == Some(value))
+                    .unwrap_or_else(|| panic!("missing {value}"));
+                let [x, _, width, _] = element.rect;
+                assert!(width > 0. && x + width <= w);
+            }
+            assert!(elements.iter().any(|e| e.text.as_deref() == Some("GH")
+                && (ax..ax + aw).contains(&e.rect[0])
+                && (ay..ay + ah).contains(&e.rect[1])));
+        }
+        assert_eq!(
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .filter(|c| matches!(c, Command::Photo(id) if id == "original"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn attachment_cards_stay_with_the_text_and_fit_narrow_windows() {
         let mut rt = demo();
         rt.update(|s, _| {

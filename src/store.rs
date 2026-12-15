@@ -285,10 +285,10 @@ impl Store {
                 ])?;
                 forget.execute(params![key, message.id])?;
                 if !message.system && !message.deleted {
-                    let mut text = message.body.to_plain();
+                    let mut text = message.to_plain();
                     for reply in &message.replies {
                         text.push('\n');
-                        text.push_str(&reply.body.to_plain());
+                        text.push_str(&reply.to_plain());
                     }
                     if let Some(subject) = &message.subject {
                         text = format!("{subject}\n{text}");
@@ -333,11 +333,20 @@ impl Store {
         Ok(rows.filter_map(|json| from_json(&json.ok()?)).collect())
     }
 
-    /// Old cache entries hold parsed blocks, so missing blank lines cannot be
-    /// recovered from them. Use the normal next chat fetch for the latest page
-    /// once, then resume incremental updates. Keep serving cached rows offline.
-    pub fn chat_cursor(&self, conversation: &ConversationId) -> Option<i64> {
+    /// Old cache entries lost blank lines or forwarded content. Use the next
+    /// normal fetch to repair the latest page. Older rows outside that page
+    /// must not keep disabling incremental updates.
+    pub fn chat_cursor(&self, conversation: &ConversationId, cached: &[Message]) -> Option<i64> {
         self.meta(&format!("paragraphs:{}", conversation.chat_id()?))?;
+        if cached
+            .iter()
+            .rev()
+            .take(crate::graph::api::PAGE)
+            .flat_map(|m| &m.attachments)
+            .any(crate::model::Attachment::is_uncached_forward)
+        {
+            return None;
+        }
         self.last_modified(conversation)
     }
 
@@ -543,14 +552,46 @@ mod tests {
         store
             .save_messages(&chat, &[message("1", 1, "older"), message("2", 2, "a\nb")])
             .unwrap();
-        assert_eq!(store.chat_cursor(&chat), None);
+        assert_eq!(
+            store.chat_cursor(&chat, &store.messages(&chat, 2).unwrap()),
+            None
+        );
         store
             .save_chat_page(&chat, &[message("2", 2, "a\n\nb")])
             .unwrap();
-        assert_eq!(store.chat_cursor(&chat), Some(2));
         let cached = store.messages(&chat, 2).unwrap();
+        assert_eq!(store.chat_cursor(&chat, &cached), Some(2));
         assert_eq!(cached[0].body.to_plain(), "older");
         assert_eq!(cached[1].body.to_plain(), "a\n\nb");
+    }
+
+    #[test]
+    fn old_forward_is_repaired_on_the_next_page_and_becomes_searchable() {
+        use crate::model::{Attachment, AttachmentKind, ForwardedMessage};
+        let mut store = Store::in_memory().unwrap();
+        let chat = ConversationId::Chat("chat".into());
+        let mut old = message("1", 1, "");
+        old.attachments.push(Attachment {
+            id: "42".into(),
+            content_type: Some("forwardedMessageReference".into()),
+            kind: AttachmentKind::Other,
+            name: None,
+            url: None,
+        });
+        store
+            .save_chat_page(&chat, &[old, message("2", 2, "later")])
+            .unwrap();
+        let mut cached = store.messages(&chat, 2).unwrap();
+        assert_eq!(store.chat_cursor(&chat, &cached), None);
+        cached[0].attachments[0].kind = AttachmentKind::Forwarded(ForwardedMessage {
+            body: RichText::plain("Review checklist"),
+            ..Default::default()
+        });
+        store.save_chat_page(&chat, &cached).unwrap();
+        let restored = store.messages(&chat, 2).unwrap();
+        assert_eq!(restored, cached);
+        assert_eq!(store.chat_cursor(&chat, &restored), Some(2));
+        assert_eq!(store.search("checklist", 10).unwrap().len(), 1);
     }
 
     #[test]

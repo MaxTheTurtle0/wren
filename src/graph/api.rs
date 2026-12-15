@@ -897,6 +897,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn forwarded_messages_keep_the_full_html_separate_from_the_note() {
+        let server = MockServer::start().await;
+        let long = "A long paragraph. ".repeat(20);
+        let original = json!({
+            "originalMessageSender": {"user": {"id": "sender", "displayName": null}},
+            "originalMessageContent": format!("<p>{long}</p><ol><li>First</li><li>Last &amp; final</li></ol>"),
+            "originalSentDateTime": "2026-10-10T09:00:00+00:00"
+        });
+        Mock::given(method("GET")).and(path("/chats/chat/messages"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"value": [{
+                "id": "forward",
+                "body": {"contentType": "html", "content": "<p>For review</p><attachment id=\"42\"></attachment>"},
+                "attachments": [
+                    {"id": "42", "contentType": "forwardedMessageReference", "content": original.to_string()},
+                    {"id": "43", "contentType": "forwardedMessageReference", "content": "bad json"}
+                ]
+            }]})))
+            .expect(1).mount(&server).await;
+        let page = graph(&server)
+            .await
+            .chat_messages("chat", None)
+            .await
+            .unwrap();
+        let message = &page.messages[0];
+        assert_eq!(message.body.to_plain(), "For review");
+        assert!(message.quote().is_none());
+        let crate::model::AttachmentKind::Forwarded(forward) = &message.attachments[0].kind else {
+            panic!("expected a forward");
+        };
+        assert_eq!(forward.author_id.as_deref(), Some("sender"));
+        assert_eq!(forward.sent, crate::time::parse_iso("2026-10-10T09:00:00Z"));
+        assert_eq!(
+            message.to_plain(),
+            format!(
+                "For review\nForwarded message\n{}\n1. First\n2. Last & final\nForwarded message",
+                long.trim_end()
+            )
+        );
+    }
+
+    #[tokio::test]
     async fn opaque_history_links_keep_messages_with_identical_timestamps() {
         let server = MockServer::start().await;
         let link = format!("{}/next-page?$skiptoken=opaque", server.uri());

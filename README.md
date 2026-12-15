@@ -39,7 +39,7 @@ idle sample. A separate headless scroll test with 100,000 messages took
 | Chats: list, unread, history, send, quote replies, searchable emoji reactions, edit, delete, mark read | ✅ Implemented (Graph) |
 | ✓ Sent when Microsoft accepts your message, plus a New messages divider in unread chats | ✅ Implemented |
 | New chats, @mentions, file attachment cards and OneDrive file sharing | ✅ Implemented |
-| Rich text, mentions, emoji, links, code, inline images | ✅ Implemented (native rendering of Teams HTML) |
+| Rich text, mentions, emoji, links, code, inline images and received forwards | ✅ Implemented (native rendering of Teams HTML) |
 | Images in chats and drafts | ✅ Teams images load as they come into view. Select an image for a larger preview. |
 | Teams and channels, threaded posts and replies | ✅ Implemented; reading channel posts needs admin consent |
 | Local full-text search plus Microsoft Search, ⌘K switcher | ✅ Implemented |

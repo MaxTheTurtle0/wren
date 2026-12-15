@@ -122,12 +122,7 @@ impl RichText {
 
     /// One line for the chat list.
     pub fn summary(&self, limit: usize) -> String {
-        let flat: String = self
-            .to_plain()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        truncate(&flat, limit)
+        summary(&self.to_plain(), limit)
     }
 
     /// Inline images, for lazy loading.
@@ -137,6 +132,13 @@ impl RichText {
             _ => None,
         })
     }
+}
+
+pub(crate) fn summary(text: &str, limit: usize) -> String {
+    truncate(
+        &text.split_whitespace().collect::<Vec<_>>().join(" "),
+        limit,
+    )
 }
 
 fn push_spans(out: &mut String, spans: &[Span]) {

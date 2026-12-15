@@ -116,6 +116,15 @@ pub struct Attachment {
     pub name: Option<String>,
 }
 
+/// JSON encoded inside a forwardedMessageReference attachment's content.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ForwardedMessageReference {
+    pub original_message_content: Option<String>,
+    pub original_message_sender: Option<IdentitySet>,
+    pub original_sent_date_time: Option<String>,
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Reaction {

@@ -203,7 +203,24 @@ pub struct Reaction {
     pub users: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ForwardedMessage {
+    pub author_id: Option<String>,
+    pub author: Option<String>,
+    pub sent: Option<Millis>,
+    pub body: RichText,
+}
+
+impl ForwardedMessage {
+    pub fn label(author: Option<&str>) -> String {
+        match author {
+            Some(author) => format!("Forwarded from {author}"),
+            None => "Forwarded message".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum AttachmentKind {
     /// A file shared through OneDrive or SharePoint.
     File,
@@ -213,18 +230,27 @@ pub enum AttachmentKind {
         author: Option<String>,
         preview: String,
     },
+    Forwarded(ForwardedMessage),
     /// An Adaptive Card or other card Wren does not draw.
     Card,
     Other,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Attachment {
     pub id: String,
     pub kind: AttachmentKind,
     pub name: Option<String>,
     pub content_type: Option<String>,
     pub url: Option<String>,
+}
+
+impl Attachment {
+    /// Older caches kept the type but discarded the embedded message.
+    pub fn is_uncached_forward(&self) -> bool {
+        matches!(self.kind, AttachmentKind::Other)
+            && self.content_type.as_deref() == Some("forwardedMessageReference")
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,6 +288,32 @@ pub struct Message {
 }
 
 impl Message {
+    /// Include embedded forwards when copying or indexing, but keep the
+    /// sender's own editable text separate in `body`.
+    pub fn to_plain(&self) -> String {
+        if self.deleted {
+            return String::new();
+        }
+        let mut text = self.body.to_plain();
+        for attachment in &self.attachments {
+            if let AttachmentKind::Forwarded(forward) = &attachment.kind {
+                if !text.is_empty() {
+                    text.push('\n');
+                }
+                text.push_str(&ForwardedMessage::label(forward.author.as_deref()));
+                if !forward.body.is_empty() {
+                    text.push('\n');
+                    text.push_str(&forward.body.to_plain());
+                }
+            }
+        }
+        text
+    }
+
+    pub fn summary(&self, limit: usize) -> String {
+        crate::html::summary(&self.to_plain(), limit)
+    }
+
     pub fn is_from(&self, user: &str) -> bool {
         self.author_id.as_deref() == Some(user)
     }

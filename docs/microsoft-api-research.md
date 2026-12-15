@@ -30,6 +30,7 @@ undocumented Teams endpoints.
 |---|---|
 | [Chat list][chats] | Maximum page size 50; expanded members are capped at 25 |
 | [Chat messages][messages] | Maximum page size 50; descending creation/modification order, with matching date filters; follow paging links |
+| [Received forwards](https://learn.microsoft.com/en-us/graph/api/chatmessage-get?view=graph-rest-1.0#example-6-get-a-chat-message-with-a-forwarded-message) | A `forwardedMessageReference` attachment carries the original HTML, sender and timestamp. The display name can be null. Reading it requires no access to the original conversation. |
 | Chat read position | [chatViewpoint](https://learn.microsoft.com/en-us/graph/api/resources/chatviewpoint?view=graph-rest-1.0) gives the signed-in user’s last read time. [chatMessage](https://learn.microsoft.com/en-us/graph/api/resources/chatmessage?view=graph-rest-1.0) provides no per-recipient read receipts. Wren uses the send response for ✓ Sent and the user’s own position for the divider. |
 | [Message export][export] | `GET /chats/getAllMessages` is application-only; it is not the delegated notification resource below |
 | [Channel membership](https://learn.microsoft.com/en-us/graph/api/channel-list-allmembers?view=graph-rest-1.0) | `allMembers` lists direct and indirect channel members for @ suggestions. Delegated `ChannelMember.Read.All` requires [administrator approval](https://learn.microsoft.com/en-us/graph/permissions-reference#channelmemberreadall). |

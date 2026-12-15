@@ -58,6 +58,13 @@ pub fn clock(millis: Millis) -> String {
         .unwrap_or_default()
 }
 
+/// Original local date and time for a forwarded message.
+pub fn date_time(millis: Millis) -> String {
+    local(millis)
+        .map(|z| z.strftime("%-d %b %Y %H:%M").to_string())
+        .unwrap_or_default()
+}
+
 /// The chat list's label: the time today, `Yesterday`, the weekday within a
 /// week, else the date.
 pub fn short_label(millis: Millis, now: Millis) -> String {

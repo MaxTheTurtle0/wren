@@ -691,10 +691,17 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
         content = content.child(label_text("Message deleted", 13., 400., t.muted));
     } else {
         if !m.body.is_empty() {
-            content = content.child(rich(s, t, m));
+            content = content.child(rich(s, t, &m.body));
         }
-        for (index, file) in m.attachments.iter().enumerate() {
-            if let Some(card) = attachments::file_card(t, file, m.delivery) {
+        for (index, attachment) in m.attachments.iter().enumerate() {
+            let card = match &attachment.kind {
+                AttachmentKind::Forwarded(forward) => Some(forward_card(s, t, forward)),
+                _ if attachment.is_uncached_forward() => {
+                    Some(forward_card(s, t, &ForwardedMessage::default()))
+                }
+                _ => attachments::file_card(t, attachment, m.delivery),
+            };
+            if let Some(card) = card {
                 content = content.child(card.key(format!("attachment-{index}")));
             }
         }
@@ -867,7 +874,7 @@ fn message_actions(s: &State, t: Theme, m: &Message) -> El {
                     if let Some(id) = &s.app.open
                         && let Some(message) = s.app.conversation(id).and_then(|c| c.find(&copy_id))
                     {
-                        s.action(Action::CopyText(message.body.to_plain()));
+                        s.action(Action::CopyText(message.to_plain()));
                     }
                 }),
         );
@@ -902,13 +909,67 @@ fn message_actions(s: &State, t: Theme, m: &Message) -> El {
     bar
 }
 
-fn rich(s: &State, t: Theme, m: &Message) -> El {
+fn forward_card(s: &State, t: Theme, forward: &ForwardedMessage) -> El {
+    // Graph sometimes includes only the original sender's id. Use a known
+    // chat member's name without requesting access to the source chat.
+    let id = forward.author_id.as_deref();
+    let author = forward.author.as_deref().or_else(|| {
+        let id = id?;
+        s.app
+            .chats
+            .iter()
+            .flat_map(|chat| &chat.members)
+            .find(|m| m.user_id == id && !m.display_name.is_empty())
+            .map(|m| m.display_name.as_str())
+    });
+    let mut header = row().w_full().center_y().gap(8.);
+    if author.is_some() || id.is_some() {
+        header = header.child(
+            t.avatar(s, author.unwrap_or("?"), id, 24.)
+                .key("forward-avatar"),
+        );
+    }
+    let label = ForwardedMessage::label(author);
+    let mut details = row()
+        .w(0.)
+        .grow(1.)
+        .flex_wrap()
+        .center_y()
+        .gap(6.)
+        .child(label_text(label, 13., 500., t.muted).wrap_anywhere());
+    if let Some(sent) = forward.sent {
+        details = details.child(line(time::date_time(sent), 12., 400., t.muted));
+    }
+    let body = if forward.body.is_empty() {
+        label_text(
+            "Open this message in Teams to see the original.",
+            13.,
+            400.,
+            t.muted,
+        )
+        .wrap_anywhere()
+    } else {
+        rich(s, t, &forward.body)
+    };
+    col()
+        .w_full()
+        .max_w(760.)
+        .gap(6.)
+        .padding(12.)
+        .fill(t.field)
+        .border(1., t.line)
+        .radius(9.)
+        .child(header.child(details))
+        .child(body)
+}
+
+fn rich(s: &State, t: Theme, body_text: &crate::html::RichText) -> El {
     use crate::html::Block;
     // Keep prose readable on wide windows. A soft wrap and a hard break
     // should advance by roughly the same amount.
     let mut body = col().w_full().max_w(760.).gap(1.);
     let mut breaks = 1u8;
-    for b in &m.body.blocks {
+    for b in &body_text.blocks {
         if matches!(b, Block::Paragraph(spans) if spans.iter().all(|s| s.text.is_empty())) {
             breaks = breaks.saturating_add(1);
             continue;
@@ -1068,7 +1129,7 @@ fn composer(s: &State, t: Theme, id: &ConversationId, title: &str, width: f32) -
                 .reply_to
                 .as_ref()
                 .and_then(|mid| a.conversation(id)?.find(mid))
-                .map(|m| format!("Replying to {}  ·  {}", m.author, m.body.summary(80)))
+                .map(|m| format!("Replying to {}  ·  {}", m.author, m.summary(80)))
                 .unwrap_or_else(|| "Editing message".into());
             box_ui = box_ui.child(
                 row()
