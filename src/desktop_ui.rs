@@ -659,6 +659,37 @@ impl Theme {
                     }),
             )
     }
+    fn presence_line(self, presence: &Presence) -> El {
+        row()
+            .center_y()
+            .gap(6.)
+            .child(pickers::status_dot(self, presence.availability).key("status-dot"))
+            .child(
+                line(presence.describe(), 12., 400., self.muted)
+                    .w(0.)
+                    .grow(1.),
+            )
+    }
+
+    fn person_avatar(self, s: &State, name: &str, id: Option<&str>, size: f32) -> El {
+        let avatar = self.avatar(s, name, id, size);
+        let Some(presence) = id.and_then(|id| s.app.presence.get(id)) else {
+            return avatar;
+        };
+        let label = presence.describe();
+        el().size(size, size).child(avatar).child(
+            el().key("presence-badge")
+                .absolute(size - 14., size - 14.)
+                .size(15., 15.)
+                .radius(8.)
+                .fill(self.bg)
+                .center()
+                .label(&label)
+                .help(label)
+                .child(pickers::status_dot(self, presence.availability)),
+        )
+    }
+
     fn avatar(self, s: &State, name: &str, id: Option<&str>, size: f32) -> El {
         if let Some(crate::app::Image::Ready(uri)) = id.and_then(|id| s.app.photos.get(id))
             && let Some(img) = s.ctx.image(uri)
@@ -1013,6 +1044,44 @@ mod tests {
         );
         assert!(rt.find("Mentions").is_none());
         assert_eq!(count, rt.state.app.conversations[&id].messages.len());
+    }
+
+    #[test]
+    fn presence_dots_follow_known_people_and_keep_activity_labels() {
+        let mut rt = demo();
+        rt.update(|s, _| {
+            s.app.demo = false;
+            s.app.presence.insert(
+                "u-ada".into(),
+                Presence {
+                    availability: Availability::Busy,
+                    activity: Some("InAMeeting".into()),
+                    ..Default::default()
+                },
+            );
+            s.dirty = true;
+        });
+        rt.frame(1. / 60.);
+        assert!(rt.find("my-status/status-dot").is_some());
+        assert!(rt.find("peer-status/status-dot").is_some());
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some("In a meeting"))
+        );
+        let peer = "c-19:demo-ada@unq.gbl.spaces/presence-badge";
+        assert!(rt.find(peer).is_some());
+        assert!(
+            rt.find("c-19:demo-launch@thread.v2/presence-badge")
+                .is_none()
+        );
+        rt.update(|s, _| {
+            s.app.presence.remove("u-ada");
+            s.dirty = true;
+        });
+        rt.frame(1. / 60.);
+        assert!(rt.find(peer).is_none());
+        assert!(rt.find("peer-status/status-dot").is_none());
     }
 
     #[test]
@@ -1910,6 +1979,7 @@ mod tests {
     #[test]
     fn sent_checks_only_appear_on_confirmed_outgoing_messages() {
         let mut rt = demo();
+        let wrapped = "A longer message that wraps onto several lines on a narrow display.";
         rt.update(|s, _| {
             let id = s.app.open.clone().unwrap();
             s.app.conversations.get_mut(&id).unwrap().messages = [
@@ -1925,15 +1995,45 @@ mod tests {
                     "failed" => Delivery::Failed,
                     _ => Delivery::Sent,
                 },
-                body: crate::html::RichText::plain(name),
+                body: crate::html::RichText::plain(if name == "sent" { wrapped } else { name }),
+                reactions: if name == "sent" {
+                    vec![Reaction {
+                        emoji: "👍".into(),
+                        users: vec!["u-ada".into()],
+                    }]
+                } else {
+                    vec![]
+                },
                 ..Default::default()
             })
             .collect();
             s.dirty = true;
         });
-        rt.frame(1. / 60.);
-        assert!(rt.find("sent/sent-check").is_some());
-        assert!(rt.find("grouped/sent-check").is_some());
+        for width in [1200., 380.] {
+            rt.set_viewport((width, 780.), 1.);
+            rt.settle_all();
+            rt.frame(1. / 60.);
+            let checks = |rt: &Runtime<State>| {
+                ["sent/sent-check", "grouped/sent-check"].map(|key| rt.find(key).unwrap())
+            };
+            let before = checks(&rt);
+            assert!((before[0].0 - before[1].0).abs() < 1.);
+            for (value, (x, y)) in [wrapped, "grouped"].into_iter().zip(before) {
+                let [left, top, w, _] = rt
+                    .elements()
+                    .iter()
+                    .find(|e| e.text.as_deref() == Some(value))
+                    .unwrap()
+                    .rect;
+                assert!(x > left + w && x < width && (top..top + 20.).contains(&y));
+            }
+            let (x, y) = rt.find("grouped").unwrap();
+            rt.pointer_move(x, y);
+            rt.frame(1. / 60.);
+            rt.frame(1. / 60.);
+            assert!(rt.find("grouped/message-actions").is_some());
+            assert_eq!(checks(&rt), before);
+        }
         assert_eq!(
             rt.elements()
                 .iter()

@@ -35,7 +35,7 @@ Search runs locally. Escape closes the picker without changing your draft.
 | Edit and delete your messages | Works | Chats: Chat.ReadWrite. Channels: needs ChannelMessage.ReadWrite (admin), hidden otherwise |
 | Mark read | Works | `markChatReadForUser` when a chat is opened |
 | New messages divider | Works | On opening an unread chat, Wren shows where the first unread incoming message starts in the loaded history. The divider stays while you catch up and clears when you send or leave the chat. |
-| Send confirmation | Works | A check means Microsoft accepted your message. Pending sends show “Sending…” and failed sends offer Retry. |
+| Send confirmation | Works | A check on the right of each outgoing message means Microsoft accepted it. Hover for “Sent”. Pending sends show “Sending…” and failed sends offer Retry. |
 | Other participants’ read receipts | Not possible | Microsoft Graph only exposes your own read position. |
 | Rich text: bold, italic, underline, strike, code, quotes, lists, links, mentions, emoji | Works | Native rendering of Teams HTML |
 | Inline images (hosted content) | Works | Teams images load automatically when visible, using a bounded local cache. Click for a larger preview or select Retry after a failed download. Wren blocks images from other hosts. |
@@ -78,7 +78,7 @@ Search runs locally. Escape closes the picker without changing your draft.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Presence of people in chats | Works | Presence.Read.All, fetched when a chat opens, at most once a minute per person |
+| Presence of people in chats | Works | Colored dots accompany status labels and appear on people’s avatars in the chat list, messages and Calls when presence is known. Hover over a dot on an avatar for the activity. Presence.Read.All, fetched when a chat opens, at most once a minute per person. |
 | Setting your own availability and status message | Works | Open Settings → Account and choose an option in Availability. The checkmark shows the current status. Reset status clears the override. `setUserPreferredPresence` with Graph's default expiry, `setStatusMessage`. Presence.ReadWrite, requested on first use. Clearing a message sends empty content, which Microsoft does not document (unverified) |
 | Showing you as available while you use Wren | Works | A Graph presence session (`setPresence`), refreshed at most every 4 minutes and only on input, so stepping away shows you inactive after 5 minutes and Away after 10. Ended at sign-out and exit, expires after an hour otherwise. Starts once Presence.ReadWrite is granted; can be turned off in Settings |
 | Profile photos | Works | Lazy, cached 7 days |

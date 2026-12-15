@@ -301,7 +301,7 @@ pub(super) fn mentions(s: &State, t: Theme, width: f32) -> Option<El> {
     )
 }
 
-fn status_dot(t: Theme, v: Availability) -> El {
+pub(super) fn status_dot(t: Theme, v: Availability) -> El {
     use Availability::*;
     let color = match v {
         Available => Color::srgb(0x35b87a),

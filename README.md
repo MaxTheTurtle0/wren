@@ -37,7 +37,7 @@ idle sample. A separate headless scroll test with 100,000 messages took
 | | Status |
 |---|---|
 | Chats: list, unread, history, send, quote replies, searchable emoji reactions, edit, delete, mark read | ✅ Implemented (Graph) |
-| ✓ Sent when Microsoft accepts your message, plus a New messages divider in unread chats | ✅ Implemented |
+| A check on the right when Microsoft accepts your message, plus a New messages divider in unread chats | ✅ Implemented |
 | New chats, @mentions, file attachment cards and OneDrive file sharing | ✅ Implemented |
 | Rich text, mentions, emoji, links, code, inline images and received forwards | ✅ Implemented (native rendering of Teams HTML) |
 | Images in chats and drafts | ✅ Teams images load as they come into view. Select an image for a larger preview. |
@@ -45,7 +45,7 @@ idle sample. A separate headless scroll test with 100,000 messages took
 | Local full-text search plus Microsoft Search, ⌘K switcher | ✅ Implemented |
 | Calendar, meeting reminders, Join | ✅ Implemented |
 | Calls and meetings | ✅ In Teams on the web, in its own Edge or Chrome window beside Wren, with the meeting chat and a call bar in Wren; free, since the call runs in Microsoft's client ([how](docs/calling.md)) |
-| Presence, photos | ✅ Implemented |
+| Presence dots beside status labels and on avatars, profile photos | ✅ Implemented |
 | Light, dark and system themes, keyboard shortcuts, tray, notifications | ✅ Implemented |
 | Offline demo mode | ✅ `wren --demo` |
 | App updates | ✅ Daily checks and verified downloads from GitHub releases; restart when ready ([details](docs/updates.md)) |

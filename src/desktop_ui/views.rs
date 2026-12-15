@@ -82,19 +82,13 @@ pub(super) fn sidebar(s: &State, t: Theme, width: f32, inset: f32) -> El {
                         .grow(1.)
                         .gap(3.)
                         .child(line(a.label(), 13., 600., t.fg))
-                        .child(line(
-                            if a.demo {
-                                "Offline demo".into()
-                            } else {
-                                a.my_presence
-                                    .as_ref()
-                                    .map(Presence::describe)
-                                    .unwrap_or_else(|| a.username())
-                            },
-                            12.,
-                            400.,
-                            t.muted,
-                        )),
+                        .child(if a.demo {
+                            line("Offline demo", 12., 400., t.muted)
+                        } else if let Some(presence) = &a.my_presence {
+                            t.presence_line(presence).key("my-status")
+                        } else {
+                            line(a.username(), 12., 400., t.muted)
+                        }),
                 )
                 .child(t.tool(&REFRESH_CW, "Refresh", Action::Refresh))
                 .child(
@@ -177,7 +171,7 @@ fn chat_row(s: &State, t: Theme, c: &Chat) -> El {
         .focusable(true)
         .fill(if active { t.active } else { t.rail })
         .hover_fill(t.hover)
-        .child(t.avatar(s, &title, c.peer(a.me()).map(|m| m.user_id.as_str()), 38.))
+        .child(t.person_avatar(s, &title, c.peer(a.me()).map(|m| m.user_id.as_str()), 38.))
         .child(
             col()
                 .w(0.)
@@ -317,7 +311,7 @@ fn calls(s: &State, t: Theme) -> El {
                 .h(48.)
                 .center_y()
                 .gap(9.)
-                .child(t.avatar(s, &m.display_name, Some(&m.user_id), 30.))
+                .child(t.person_avatar(s, &m.display_name, Some(&m.user_id), 30.))
                 .child(line(m.display_name, 13., 500., t.fg).w(0.).grow(1.))
                 .child(t.tool(
                     &PHONE,
@@ -473,20 +467,20 @@ fn conversation(
     let title = a.title_of(id);
     let chat = id.chat_id().and_then(|v| a.chat(v));
     let peer = chat.and_then(|c| c.peer(a.me()));
-    let sub = peer
-        .and_then(|p| a.presence.get(&p.user_id))
-        .map(Presence::describe)
-        .or_else(|| {
-            chat.filter(|c| c.members.len() > 2)
-                .map(|c| format!("{} members", c.members.len()))
-        })
-        .or_else(|| {
-            if let ConversationId::Channel { team, .. } = id {
-                a.team(team).map(|v| v.name.clone())
-            } else {
-                None
-            }
-        });
+    let sub = if let Some(presence) = peer.and_then(|p| a.presence.get(&p.user_id)) {
+        Some(t.presence_line(presence).key("peer-status"))
+    } else if let Some(chat) = chat.filter(|c| c.members.len() > 2) {
+        Some(line(
+            format!("{} members", chat.members.len()),
+            12.,
+            400.,
+            t.muted,
+        ))
+    } else if let ConversationId::Channel { team, .. } = id {
+        a.team(team).map(|v| line(&v.name, 12., 400., t.muted))
+    } else {
+        None
+    };
     let mut head = row()
         .h(72.)
         .window_drag()
@@ -494,7 +488,7 @@ fn conversation(
         .pl(leading_inset.map_or(24., |inset| inset + 12.))
         .pr(if leading_inset.is_some() { 12. } else { 24. })
         .center_y()
-        .gap(12.)
+        .gap(if width < COMPACT_WIDTH { 6. } else { 12. })
         .children(leading_inset.map(|_| {
             if width < COMPACT_WIDTH {
                 t.tool(&ARROW_LEFT, "Back", Action::CloseConversation)
@@ -510,7 +504,7 @@ fn conversation(
                 .grow(1.)
                 .gap(3.)
                 .child(line(&title, 15., 600., t.fg))
-                .children(sub.map(|v| line(v, 12., 400., t.muted))),
+                .children(sub),
         );
     if let Some(chat) = chat {
         let users: Vec<_> = chat
@@ -664,26 +658,15 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
         && !m.deleted
         && a.conversation(id)
             .is_some_and(|c| c.expanded.contains(&mid));
-    let sent = mine && !m.deleted && m.delivery == Delivery::Sent;
-    let check = || glyph(&CHECK, 14., t.muted).key("sent-check").label("Sent");
-    let mut content = col().w(0.).grow(1.).gap(4.);
-    if !grouped {
-        content = content.child(
-            row()
-                .center_y()
-                .gap(9.)
-                .child(line(if mine { "You" } else { &m.author }, 14., 600., t.fg))
-                .child(line(time::clock(m.created), 12., 400., t.muted))
-                .children(m.edited.then(|| line("edited", 11., 400., t.muted)))
-                .children(sent.then(|| {
-                    row()
-                        .center_y()
-                        .gap(3.)
-                        .child(check())
-                        .child(line("Sent", 12., 400., t.muted))
-                })),
-        );
-    }
+    let header = (!grouped).then(|| {
+        row()
+            .center_y()
+            .gap(9.)
+            .child(line(if mine { "You" } else { &m.author }, 14., 600., t.fg))
+            .child(line(time::clock(m.created), 12., 400., t.muted))
+            .children(m.edited.then(|| line("edited", 11., 400., t.muted)))
+    });
+    let mut content = col().w_full().gap(4.);
     if let Some(sub) = &m.subject {
         content = content.child(label_text(sub, 15., 600., t.fg).selectable(true));
     }
@@ -752,22 +735,33 @@ fn message(s: &State, t: Theme, m: &Message, grouped: bool, reply: bool) -> El {
             )));
         }
     }
+    // Keep the check beside the first line of the body, independent of
+    // grouping, wrapping and reactions. Reserve its space while sending.
+    if mine && !m.deleted {
+        content = row().w_full().gap(8.).child(content.w(0.).grow(1.)).child(
+            el().size(16., 20.)
+                .center()
+                .children((m.delivery == Delivery::Sent).then(|| {
+                    glyph(&CHECK, 14., t.muted)
+                        .key("sent-check")
+                        .label("Sent")
+                        .help("Sent")
+                })),
+        );
+    }
     let mut tile = row()
         .w_full()
         .gap(12.)
-        .px(if reply { 4. } else { 24. })
+        .pl(if reply { 4. } else { 24. })
+        .pr(if reply { 0. } else { 24. })
         .py(if grouped { 3. } else { 10. })
         .hover_fill(t.field)
         .child(if grouped {
-            row()
-                .w(36.)
-                .h(20.)
-                .center()
-                .children(sent.then(|| check().help("Sent")))
+            el().size(36., 20.)
         } else {
-            t.avatar(s, &m.author, m.author_id.as_deref(), 36.)
+            t.person_avatar(s, &m.author, m.author_id.as_deref(), 36.)
         })
-        .child(content);
+        .child(col().w(0.).grow(1.).gap(4.).children(header).child(content));
     if !m.deleted {
         let focus_id = mid.clone();
         let hover_id = mid;
