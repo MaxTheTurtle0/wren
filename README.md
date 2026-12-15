@@ -13,7 +13,7 @@ Developer ID signing and notarization.
 
 ![Wren in dark mode](docs/screenshots/chats-dark.png)
 
-> **Status: early preview (0.3.16).** The interface, sign-in, Graph integration
+> **Status: early preview (0.3.17).** The interface, sign-in, Graph integration
 > and cache are tested against mocks. The maintainer has also completed the
 > live-account acceptance checks, including real push notifications. See
 > [what works and what was verified](docs/features.md) for the verified scope
@@ -96,7 +96,7 @@ APIs serve work and school accounts only.
 
 | Platform | Command |
 |---|---|
-| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.16` |
+| macOS | Set `CODESIGN_IDENTITY`, then `cargo build --release && packaging/macos/bundle.sh target/release/wren Wren.app 0.3.17` |
 | Linux | `cargo build --release && packaging/linux/install.sh` (installs to `~/.local`) |
 | Windows | `cargo build --release` (icon and version embedded by `build.rs`) |
 

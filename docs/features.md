@@ -1,6 +1,6 @@
 # Feature support
 
-Wren 0.3.16 uses Rune throughout. The Graph capabilities below carry forward
+Wren 0.3.17 uses Rune throughout. The Graph capabilities below carry forward
 from 0.2. Earlier live acceptance results describe the build tested at the
 time. The Rune client supports Dark, Light and System. It uses fitted image
 previews and a standalone performance probe. The previous named palettes,
