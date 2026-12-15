@@ -1,0 +1,271 @@
+---
+import Base from "../layouts/Base.astro";
+import Benchmark from "../components/Benchmark.astro";
+import Connections from "../components/Connections.astro";
+
+const repo = "https://github.com/MaxTheTurtle0/wren";
+const version = "0.3.17";
+const blob = repo + "/blob/v" + version;
+const release = repo + "/releases/tag/v" + version;
+const archive = repo + "/releases/download/v" + version + "/wren-v" + version + "-x86_64-";
+const platforms = [
+  { os: "Windows", file: "pc-windows-msvc.zip", format: "ZIP" },
+  { os: "Linux", file: "unknown-linux-gnu.tar.gz", format: "tar.gz" },
+];
+const views = [
+  ["chats", "Chats", "The Launch crew group chat with replies, reactions and a divider for new messages"],
+  ["channel", "Channels", "The Engineering team’s Desktop clients channel with threaded discussions"],
+  ["calendar", "Calendar", "A day of meetings with the standup selected and a Join meeting button"],
+  ["calls", "Calls", "The calls view with shortcuts to call people in Teams"],
+];
+const keys = [
+  ["⌘K", "Find a conversation or message"],
+  ["⌘N", "Start a new chat"],
+  ["⌘B", "Toggle the sidebar"],
+  ["⌘1–4", "Switch sections"],
+  ["Alt ↑ ↓", "Move between conversations"],
+  ["⌘⇧A", "Switch accounts"],
+  ["↑", "Edit your last chat message"],
+  ["⌘R", "Refresh"],
+  ["⌘,", "Open settings"],
+  ["⌘/", "Show all shortcuts"],
+];
+---
+
+<Base
+  title="Wren · A lightweight Microsoft Teams client"
+  description="An open-source desktop client for Microsoft Teams, built with Rust and Rune. Download Wren for Windows or Linux and try the offline demo."
+>
+  <a class="skip" href="#main">
+    Skip to content
+  </a>
+  <header class="bar">
+    <div class="wrap bar-in">
+      <a class="brand" href="/">
+        <img src="/favicon.svg" width="40" height="40" alt="" />
+        Wren
+      </a>
+      <nav aria-label="Sections">
+        <a href="#performance">Performance</a>
+        <a href="#features">Features</a>
+        <a href="#connections">Privacy</a>
+        <a href="#start">Get started</a>
+      </nav>
+      <a class="github" href={repo}>
+        GitHub <span aria-hidden="true">↗</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap">
+        <h1>
+          A <em>lighter</em> way to use Teams.
+        </h1>
+        <p class="lede">
+          Wren is an open-source desktop client for Microsoft Teams. Chat, share files and join meetings with
+          your work or school account.
+        </p>
+        <div class="actions">
+          {platforms.map(({ os, file, format }) => (
+            <a
+              class="btn"
+              href={archive + file}
+              aria-label={"Download Wren for " + os + " x64 (" + format + ")"}
+            >
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+              </svg>
+              {os} x64
+            </a>
+          ))}
+        </div>
+        <p class="meta">
+          <a href={release}>v{version} preview</a> · <a href="#start">Setup guide</a> ·{" "}
+          <a href={blob + "/README.md#build-packages"}>macOS from source</a>
+        </p>
+        <div class="gallery">
+          <div class="switcher" role="group" aria-label="Preview Wren">
+            {views.map(([key, label, alt], i) => (
+              <button type="button" data-view={key} data-alt={alt} aria-pressed={i === 0}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <a class="preview" href="/shots/chats-dark.png" title="Open full-size screenshot">
+            <img src="/shots/chats-dark.png" width="2360" height="1480" alt={views[0][2]} fetchpriority="high" />
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <Benchmark />
+
+    <section class="wrap section" id="features">
+      <header>
+        <h2>Inside Wren</h2>
+        <p>Built with Rust and Rune. Wren draws its own interface and connects through Microsoft Graph.</p>
+        <a href={blob + "/docs/features.md"}>Full feature list ↗</a>
+      </header>
+      <div class="rows">
+        <div>
+          <h3>Pick up where you left off</h3>
+          <p>
+            Open a chat at the first unread message. Quote a reply, react or mention someone in the
+            conversation. A check mark confirms Microsoft accepted your message.
+          </p>
+        </div>
+        <div>
+          <h3>See images and share files</h3>
+          <p>
+            Teams images load as you scroll. Open a file from its attachment card, paste a screenshot or share
+            a file through OneDrive.
+          </p>
+        </div>
+        <div>
+          <h3>Search chats and channels</h3>
+          <p>
+            Switch between work and school accounts. Search locally on each account or use Microsoft Search.
+            Browse channels and follow threaded replies.
+          </p>
+        </div>
+        <div>
+          <h3>Join a call from your calendar</h3>
+          <p>
+            Wren shows reminders and opens meetings in Teams on the web or in the Teams app. Audio, video and
+            incoming calls stay in Teams. <a href={blob + "/docs/calling.md"}>How calls work</a>
+          </p>
+        </div>
+        <details>
+          <summary>Keyboard shortcuts</summary>
+          <p>Use Ctrl for ⌘ on Windows and Linux.</p>
+          <ul class="keys">
+            {keys.map(([key, label]) => (
+              <li>
+                <kbd>{key}</kbd>
+                {label}
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
+    </section>
+
+    <Connections />
+
+    <section id="start" class="wrap section">
+      <header>
+        <h2>Get started</h2>
+        <p>
+          Try the offline demo without an account. For your own chats, you’ll need a Microsoft 365 work or
+          school account and a Microsoft Entra app registration.
+        </p>
+        <a href={release}>Release notes and checksums ↗</a>
+      </header>
+      <div class="rows">
+        <div>
+          <h3>1. Download Wren</h3>
+          <p>
+            <a href={archive + platforms[0].file}>Windows x64 · ZIP</a> · Extract the entire folder and run{" "}
+            <code>wren.exe</code>. Windows may show an unknown publisher warning.
+          </p>
+          <p>
+            <a href={archive + platforms[1].file}>Linux x64 · tar.gz</a> · Extract the archive and run{" "}
+            <code>./wren</code> or <code>./install.sh</code>. Requires glibc 2.35 or later.
+          </p>
+          <p>
+            <a href={blob + "/README.md#build-packages"}>macOS · Build from source</a> · A public Mac download
+            is pending signing and notarization.
+          </p>
+          <p>
+            Keep <code>wren-portable.txt</code> beside the executable for{" "}
+            <a href={blob + "/docs/updates.md"}>verified updates</a>.
+          </p>
+        </div>
+        <div>
+          <h3>2. Try the demo</h3>
+          <p>
+            Choose <strong>Explore the offline demo</strong> on the welcome screen to try Wren with sample
+            chats, channels and meetings. You can also launch it with <code>--demo</code>.
+          </p>
+        </div>
+        <div>
+          <h3>3. Connect your account</h3>
+          <p>
+            Ask your IT team for an application ID and tenant ID, or follow the{" "}
+            <a href={blob + "/docs/azure-app-registration.md"}>Entra registration guide</a>. Enter both IDs in
+            Wren, select <strong>Save registration</strong>, then <strong>Sign in with Microsoft</strong>.
+          </p>
+          <p>
+            Your organisation may require admin approval. Reading channel posts requires it. Review access in{" "}
+            <strong>Settings → Permissions</strong>.{" "}
+            <a href={blob + "/docs/permissions.md"}>Permission details</a>
+          </p>
+          <p>Personal Microsoft accounts and Teams Free aren’t supported.</p>
+        </div>
+        <details>
+          <summary>Build the demo from source</summary>
+          <p>
+            Install the <a href={blob + "/CONTRIBUTING.md#setup"}>build dependencies</a> first.
+          </p>
+          <pre><code>git clone {repo} &amp;&amp; cd wren
+cargo run --release -- --demo</code></pre>
+          <button type="button" class="copy">
+            Copy commands
+          </button>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="/">
+      <img src="/favicon.svg" width="34" height="34" alt="" />
+      Wren
+    </a>
+    <p>
+      Independent open-source software under the <a href={blob + "/LICENSE"}>MIT licence</a>. Microsoft Teams
+      is a Microsoft trademark. Microsoft does not endorse or sponsor Wren.
+    </p>
+    <nav aria-label="Footer">
+      <a href={repo}>GitHub</a>
+      <a href={blob + "/SECURITY.md"}>Security</a>
+      <a href="https://ma2.dev">Andrei ↗</a>
+    </nav>
+  </footer>
+
+  <script>
+    const preview = document.querySelector<HTMLAnchorElement>(".preview")!;
+    const shot = preview.querySelector("img")!;
+    const views = document.querySelectorAll<HTMLButtonElement>("[data-view]");
+    views.forEach((button) =>
+      button.addEventListener("click", () => {
+        views.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+        preview.href = "/shots/" + button.dataset.view + "-dark.png";
+        shot.src = preview.href;
+        shot.alt = button.dataset.alt!;
+      }),
+    );
+
+    const copy = document.querySelector<HTMLButtonElement>(".copy")!;
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(document.querySelector("pre")!.textContent!);
+        copy.textContent = "Copied";
+      } catch {
+        copy.textContent = "Select the commands to copy them";
+      }
+      setTimeout(() => (copy.textContent = "Copy commands"), 1800);
+    });
+  </script>
+</Base>

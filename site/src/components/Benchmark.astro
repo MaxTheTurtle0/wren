@@ -1,0 +1,176 @@
+---
+import { readFileSync } from "node:fs";
+
+// Compute the chart and its accessible text from the same public samples.
+const runs = ["visible", "hidden"].map((state) => {
+  const csv = readFileSync("public/benchmarks/" + state + ".csv", "utf8");
+  const rows = csv
+    .trim()
+    .split("\n")
+    .slice(1)
+    .map((row) => row.split(","));
+  const apps = ["Wren", "Teams"].map((name) => {
+    const samples = rows.filter((row) => row[1] === name);
+    if (samples.length !== 120) throw new Error("Incomplete " + state + " sample for " + name);
+    let elapsed = 0,
+      cpu = 0,
+      memory = 0;
+    for (const [time, , percent, footprint] of samples) {
+      cpu += Number(percent) * (Number(time) - elapsed);
+      elapsed = Number(time);
+      memory += Number(footprint);
+    }
+    return { name, memory: memory / samples.length, cpu: cpu / elapsed };
+  });
+  const metrics = (["memory", "cpu"] as const).map((key) => {
+    const savings = Math.round(100 * (1 - apps[0][key] / apps[1][key]));
+    const digits = key === "memory" ? 0 : 2;
+    const fmt = new Intl.NumberFormat("en-US", {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
+    return {
+      savings,
+      title: key === "memory" ? "memory" : "CPU",
+      bars: apps.map((app) => ({
+        name: app.name,
+        width: (100 * app[key]) / apps[1][key],
+        value: fmt.format(app[key]) + (key === "memory" ? " MiB" : "%"),
+      })),
+    };
+  });
+  return { state, metrics };
+});
+---
+
+<section class="wrap section" id="performance">
+  <header>
+    <h2>At idle</h2>
+    <p>
+      We measured Wren and Microsoft Teams on the same M3 MacBook Air for two minutes with both windows
+      visible and two minutes with both hidden.
+    </p>
+    <p>
+      These are averages from one run per setting. They include helper processes. Active chats and calls can
+      differ.
+    </p>
+    <details>
+      <summary>How we measured</summary>
+      <p>Wren 0.3.11 and Teams 26334.2002.5446.5863 on macOS 27.0.1 with 16 GB of RAM, 12 December 2026.</p>
+      <p>
+        We sampled both apps once a second. Each visible window took half the screen and had focus for a
+        minute. We added up the physical memory footprint and CPU time of each app’s processes. 100% CPU
+        equals one core.
+      </p>
+      <p>Cache contents and background activity can vary between runs.</p>
+    </details>
+  </header>
+  <div>
+    <div class="switcher" role="group" aria-label="Window visibility">
+      <button type="button" aria-pressed="true" data-run="visible">
+        Both visible
+      </button>
+      <button type="button" aria-pressed="false" data-run="hidden">
+        Both hidden
+      </button>
+    </div>
+    <div aria-live="polite">
+      {runs.map(({ state, metrics }) => (
+        <div data-result={state} hidden={state === "hidden"}>
+          {metrics.map(({ savings, title, bars }) => (
+            <figure>
+              <figcaption>
+                <strong>{savings}%</strong> less {title}
+              </figcaption>
+              {bars.map(({ name, width, value }) => (
+                <div class="meter">
+                  <span>{name}</span>
+                  <span class="track" aria-hidden="true">
+                    <i style={"width:" + width + "%"}></i>
+                  </span>
+                  <span>{value}</span>
+                </div>
+              ))}
+            </figure>
+          ))}
+          <div class="links">
+            <a href={"/benchmarks/" + state + ".mp4"}>Watch the 6s comparison ↗</a>
+            <a href={"/benchmarks/" + state + ".csv"} download>
+              Download samples
+            </a>
+          </div>
+        </div>
+      ))}
+    </div>
+  </div>
+</section>
+<script>
+  const controls = document.querySelectorAll<HTMLButtonElement>("[data-run]");
+  controls.forEach((button) =>
+    button.addEventListener("click", () => {
+      controls.forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+      document.querySelectorAll<HTMLElement>("[data-result]").forEach((panel) => {
+        panel.hidden = panel.dataset.result !== button.dataset.run;
+      });
+    }),
+  );
+</script>
+<style>
+  figure {
+    margin: 30px 0 36px;
+  }
+  figcaption {
+    font-size: clamp(23px, 3vw, 34px);
+    font-weight: 600;
+    letter-spacing: -0.04em;
+    margin-bottom: 16px;
+  }
+  strong {
+    color: var(--accent);
+  }
+  .meter {
+    display: grid;
+    grid-template-columns: 3.6em 1fr 6.7em;
+    align-items: center;
+    gap: 12px;
+    font-size: clamp(14px, 1.4vw, 17px);
+    font-weight: 600;
+    margin-top: 12px;
+    color: var(--accent);
+  }
+  .meter + .meter {
+    color: var(--teams);
+  }
+  .meter :last-child {
+    text-align: right;
+    font: 500 0.92em var(--mono);
+  }
+  .track {
+    background: var(--rail);
+    height: 16px;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  i {
+    display: block;
+    height: 100%;
+    background: currentColor;
+    transform-origin: left;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    i {
+      animation: fill 0.4s ease-out;
+    }
+    @keyframes fill {
+      from {
+        transform: scaleX(0);
+      }
+    }
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 24px;
+    font-size: 15px;
+  }
+</style>

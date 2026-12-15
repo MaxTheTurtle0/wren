@@ -1,0 +1,308 @@
+---
+const hosts = [
+  {
+    host: "login.microsoftonline.com",
+    tag: "Sign-in",
+    what: "You enter your password on Microsoft's page in your browser, never in Wren.",
+  },
+  {
+    host: "graph.microsoft.com",
+    tag: "Your data",
+    what: "Your chats, channels, meetings, presence and photos. The only place the access token is sent.",
+  },
+  {
+    host: "OneDrive",
+    tag: "Large files",
+    what: "Files larger than 4 MiB, sent to the one-time upload URL Graph returns, without the Graph token.",
+  },
+  {
+    host: "github.com",
+    tag: "Updates",
+    what: "Update checks, at most daily, and downloads. Can be turned off. No Microsoft credentials or account data.",
+  },
+  {
+    host: "Your own wren-relay",
+    tag: "Push, optional",
+    what: "It forwards Graph's change notifications, which carry no message content.",
+    optional: true,
+  },
+];
+---
+
+<section id="connections" class="wrap section">
+  <header>
+    <h2>Where your data goes</h2>
+    <p>Wren talks directly to Microsoft. There’s no telemetry or Wren-operated server in between.</p>
+    <p>
+      Chats are cached locally. Signing out clears that account’s cache. Your operating system stores the
+      refresh token.
+    </p>
+    <p>
+      Wren refreshes when you open it, return to it or refresh manually. For push notifications, you can{" "}
+      <a href="https://github.com/MaxTheTurtle0/wren/blob/main/docs/realtime.md">
+        host the experimental relay
+      </a>
+      .
+    </p>
+    <a href="https://github.com/MaxTheTurtle0/wren/blob/main/docs/privacy.md">Privacy and security ↗</a>
+  </header>
+  <div class="net" data-net>
+    <svg class="net-svg" aria-hidden="true"></svg>
+    <div class="net-node">
+      <img src="/wren-256.png" width="44" height="44" alt="" />
+      <span>
+        Wren<small>on your computer</small>
+      </span>
+    </div>
+    <ul class="net-hosts">
+      {hosts.map((h, i) => (
+        <li class={`host${h.optional ? " opt" : ""}`} style={`--d:${200 + i * 110}ms`}>
+          <span class="tag">{h.tag}</span>
+          <code>{h.host}</code>
+          <p>{h.what}</p>
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>
+<script>
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Connection wires: curves from the Wren node to each host card, with
+  // small packets travelling along them.
+  const net = document.querySelector<HTMLElement>("[data-net]");
+  const svg = net?.querySelector<SVGSVGElement>(".net-svg");
+  const node = net?.querySelector<HTMLElement>(".net-node");
+  const hostEls = net ? [...net.querySelectorAll<HTMLElement>(".host")] : [];
+  const NS = "http://www.w3.org/2000/svg";
+
+  function drawWires() {
+    if (!net || !svg || !node) return;
+    const box = net.getBoundingClientRect();
+    const n = node.getBoundingClientRect();
+    svg.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`);
+    svg.replaceChildren();
+    const stacked = n.bottom <= hostEls[0].getBoundingClientRect().top + 1;
+    hostEls.forEach((el, i) => {
+      const c = el.getBoundingClientRect();
+      const y1 = c.top - box.top + Math.min(c.height / 2, 26);
+      const x1 = c.left - box.left;
+      let d: string;
+      if (stacked) {
+        const x0 = n.left - box.left + 22;
+        const y0 = n.bottom - box.top;
+        d = `M${x0} ${y0} V${y1 - 12} Q${x0} ${y1} ${x0 + 12} ${y1} H${x1}`;
+      } else {
+        const x0 = n.right - box.left;
+        const y0 = n.top - box.top + n.height / 2;
+        const mid = x0 + (x1 - x0) / 2;
+        d = `M${x0} ${y0} C${mid} ${y0} ${mid} ${y1} ${x1} ${y1}`;
+      }
+      const wire = document.createElementNS(NS, "path");
+      wire.setAttribute("d", d);
+      wire.setAttribute("pathLength", "1");
+      wire.setAttribute("class", `wire${el.classList.contains("opt") ? " opt" : ""}`);
+      wire.style.setProperty("--d", `${i * 110}ms`);
+      wire.dataset.i = String(i);
+      svg.append(wire);
+      if (!still && net.classList.contains("in")) {
+        const dot = document.createElementNS(NS, "circle");
+        dot.setAttribute("r", "3");
+        dot.setAttribute("class", "packet");
+        const move = document.createElementNS(NS, "animateMotion");
+        move.setAttribute("path", d);
+        move.setAttribute("dur", `${2.2 + (i % 3) * 0.5}s`);
+        move.setAttribute("begin", `${(svg.getCurrentTime?.() ?? 0) + 0.9 + i * 0.35}s`);
+        move.setAttribute("repeatCount", "1");
+        move.setAttribute("calcMode", "linear");
+        // Requests go out; replies come back.
+        move.setAttribute("keyPoints", i % 2 ? "1;0" : "0;1");
+        move.setAttribute("keyTimes", "0;1");
+        // Hide the packet before and after the animation.
+        dot.setAttribute("visibility", "hidden");
+        const show = document.createElementNS(NS, "set");
+        show.setAttribute("attributeName", "visibility");
+        show.setAttribute("to", "visible");
+        show.setAttribute("dur", move.getAttribute("dur")!);
+        show.setAttribute("begin", move.getAttribute("begin")!);
+        dot.append(move, show);
+        svg.append(dot);
+      }
+    });
+  }
+
+  if (net) {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        net.classList.add("in");
+        drawWires();
+        observer.disconnect();
+      }
+    });
+    observer.observe(net);
+    drawWires();
+    new ResizeObserver(drawWires).observe(net);
+    document.fonts?.ready.then(drawWires);
+    hostEls.forEach((el, i) => {
+      const on = (v: boolean) => svg?.querySelector(`.wire[data-i="${i}"]`)?.classList.toggle("hot", v);
+      el.addEventListener("pointerenter", () => on(true));
+      el.addEventListener("pointerleave", () => on(false));
+    });
+  }
+</script>
+<style>
+  .net {
+    position: relative;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: clamp(42px, 5vw, 80px);
+    align-items: center;
+  }
+  .net-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .net-svg :global(.wire) {
+    fill: none;
+    stroke: color-mix(in srgb, var(--accent) 70%, var(--outline));
+    stroke-width: 1.5;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    transition:
+      stroke-dashoffset 1s cubic-bezier(0.6, 0, 0.2, 1),
+      stroke 0.2s,
+      stroke-width 0.2s;
+    transition-delay: var(--d), 0s, 0s;
+  }
+  .net.in .net-svg :global(.wire) {
+    stroke-dashoffset: 0;
+  }
+  .net-svg :global(.wire.opt) {
+    stroke-dasharray: 0.012 0.012;
+    stroke-dashoffset: 0;
+    opacity: 0;
+    transition: opacity 0.8s var(--d);
+  }
+  .net.in .net-svg :global(.wire.opt) {
+    opacity: 1;
+  }
+  .net-svg :global(.wire.hot) {
+    stroke: var(--accent);
+    stroke-width: 2.5;
+  }
+  .net-svg :global(.packet) {
+    fill: var(--accent);
+    opacity: 0;
+    transition: opacity 0.6s 1.2s;
+  }
+  .net.in .net-svg :global(.packet) {
+    opacity: 1;
+  }
+  .net-node {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 18px;
+    border: 1px solid var(--outline);
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: var(--shot-shadow);
+  }
+  .net-node img {
+    border-radius: 10px;
+  }
+  .net-node span {
+    font-weight: 650;
+    font-size: 16px;
+    display: flex;
+    flex-direction: column;
+    line-height: 1.25;
+  }
+  .net-node small {
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .net-hosts {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+  }
+  .host {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 4px 12px;
+    padding: 13px 16px;
+    border: 1px solid var(--outline);
+    border-radius: 10px;
+    background: var(--window);
+    transition:
+      border-color 0.2s,
+      transform 0.2s,
+      opacity 0.6s var(--d),
+      translate 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) var(--d);
+  }
+  .host:hover {
+    border-color: var(--accent);
+  }
+  .host.opt {
+    border-style: dashed;
+  }
+  .tag {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--accent);
+    background: var(--highlight);
+    padding: 2px 7px;
+    border-radius: 5px;
+    white-space: nowrap;
+  }
+  .host code {
+    overflow-wrap: anywhere;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--text);
+  }
+  .host p {
+    grid-column: 1 / -1;
+    margin: 0;
+    font-size: 13.5px;
+    color: var(--secondary);
+  }
+  @media (min-width: 981px) and (max-width: 1230px) {
+    .host {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: start;
+    }
+  }
+  @media (max-width: 760px) {
+    .net {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 26px;
+    }
+    .net-node {
+      justify-self: start;
+    }
+    .net-hosts {
+      padding-left: 46px;
+    }
+    .host {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: start;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .net-svg :global(.wire) {
+      transition: none;
+    }
+  }
+</style>
